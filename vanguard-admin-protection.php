@@ -1,0 +1,236 @@
+<?php
+/**
+ * Plugin Name: Vanguard Admin Protection & Notifications
+ * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-plugin/
+ * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
+ * Version: 4.0.4
+ * Author: @luisescoffie
+ * Text Domain: vanguard-admin-protection
+ * Domain Path: /languages
+ * Requires at least: 6.9
+ * Requires PHP: 7.4
+ * Stable tag: 4.0.4
+ * License: GPLv2 or later
+ * License URI: http://www.gnu.org/licenses/gpl-2.0.html
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit; // Exit if accessed directly
+}
+
+/*
+ * ==========================================
+ * DEVELOPMENT TRACKING NOTE
+ * ==========================================
+ * This plugin's architecture, security logic, and "Golden Version" (4.0.x+) 
+ * were generated, refined, and optimized using Gemini 3.0 Pro. 
+ * This note is kept for future follow-ups and context retention.
+ * ==========================================
+ */
+
+// Constants
+define( 'VANGUARD_AP_VERSION', '4.0.4' );
+define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
+define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
+
+// Add custom cron schedules
+add_filter( 'cron_schedules', 'vanguard_ap_custom_cron_schedules' );
+function vanguard_ap_custom_cron_schedules( $schedules ) {
+    $schedules['thirty_minutes'] = array(
+        'interval' => 30 * MINUTE_IN_SECONDS,
+        'display'  => __( 'Every 30 Minutes', 'vanguard-admin-protection' ),
+    );
+    $schedules['three_hourly'] = array(
+        'interval' => 3 * HOUR_IN_SECONDS,
+        'display'  => __( 'Every 3 Hours', 'vanguard-admin-protection' ),
+    );
+    $schedules['six_hourly'] = array(
+        'interval' => 6 * HOUR_IN_SECONDS,
+        'display'  => __( 'Every 6 Hours', 'vanguard-admin-protection' ),
+    );
+    return $schedules;
+}
+
+// Token Migration Routine (Fix for Cron % truncation issues)
+add_action( 'plugins_loaded', 'vanguard_ap_migrate_secret_key' );
+function vanguard_ap_migrate_secret_key() {
+    $key = get_option( 'vanguard_ap_secret_key' );
+    if ( $key && preg_match( '/[^a-zA-Z0-9]/', $key ) ) {
+        update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
+    }
+}
+
+// Activation function
+register_activation_hook( __FILE__, 'vanguard_ap_activate' );
+function vanguard_ap_activate() {
+    require_once VANGUARD_AP_PATH . 'includes/database.php';
+    
+    // Create audit table
+    vanguard_ap_create_audit_table();
+
+    // Initialize authorized administrators option with the current user
+    $current_user_id = get_current_user_id();
+    if ( $current_user_id ) {
+        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+        if ( ! in_array( $current_user_id, $authorized_admins ) ) {
+            $authorized_admins[] = $current_user_id;
+            update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
+        }
+        if ( ! get_option( 'vanguard_ap_primary_admin_id' ) ) {
+            update_option( 'vanguard_ap_primary_admin_id', $current_user_id );
+        }
+    }
+
+    // Initialize Restricted Admins array
+    if ( ! get_option( 'vanguard_ap_restricted_admins' ) ) {
+        update_option( 'vanguard_ap_restricted_admins', array() );
+    }
+
+    // Initialize pending administrators option
+    if ( ! get_option( 'vanguard_ap_pending_admins' ) ) {
+        update_option( 'vanguard_ap_pending_admins', array() );
+    }
+
+    // Generate secret key
+    if ( ! get_option( 'vanguard_ap_secret_key' ) ) {
+        update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
+    }
+    
+    update_option( 'vanguard_ap_activation_time', current_time( 'mysql' ) );
+
+    if ( ! get_option( 'vanguard_ap_scan_frequency' ) ) {
+        update_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
+    }
+
+    vanguard_ap_clear_all_scheduled_events();
+
+    $scan_frequency = get_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
+    if ( $scan_frequency !== 'external' && ! wp_next_scheduled( 'vanguard_ap_scheduled_scan' ) ) {
+        wp_schedule_event( time(), $scan_frequency, 'vanguard_ap_scheduled_scan' );
+    }
+}
+
+function vanguard_ap_clear_all_scheduled_events() {
+    wp_clear_scheduled_hook( 'vanguard_ap_scheduled_scan' );
+    wp_clear_scheduled_hook( 'vanguard_ap_twicedaily_event' ); // Legacy cleanup
+}
+
+// Deactivation function
+register_deactivation_hook( __FILE__, 'vanguard_ap_deactivate' );
+function vanguard_ap_deactivate() {
+    vanguard_ap_clear_all_scheduled_events();
+    require_once VANGUARD_AP_PATH . 'includes/audit.php';
+    vanguard_ap_log_audit( 'plugin_deactivated', __( 'The Vanguard Admin Protection plugin has been deactivated.', 'vanguard-admin-protection' ), get_current_user_id() );
+}
+
+// Uninstallation function
+register_uninstall_hook( __FILE__, 'vanguard_ap_uninstall' );
+function vanguard_ap_uninstall() {
+    global $wpdb;
+    $table_name = $wpdb->prefix . 'vanguard_ap_audit';
+
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+    $wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
+
+    delete_option( 'vanguard_ap_authorized_admins' );
+    delete_option( 'vanguard_ap_restricted_admins' );
+    delete_option( 'vanguard_ap_primary_admin_id' );
+    delete_option( 'vanguard_ap_pending_admins' );
+    delete_option( 'vanguard_ap_secret_key' );
+    delete_option( 'vanguard_ap_activation_time' );
+    delete_option( 'vanguard_ap_config_hash' );
+    delete_option( 'vanguard_ap_scan_frequency' );
+    delete_option( 'vanguard_ap_last_scan_time' );
+
+    vanguard_ap_clear_all_scheduled_events();
+}
+
+require_once VANGUARD_AP_PATH . 'includes/audit.php';
+require_once VANGUARD_AP_PATH . 'includes/database.php';
+require_once VANGUARD_AP_PATH . 'includes/security.php';
+require_once VANGUARD_AP_PATH . 'includes/settings.php';
+
+// UI Prevent unauthorized plugin deactivation
+add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), 'vanguard_ap_disable_deactivation' );
+function vanguard_ap_disable_deactivation( $actions ) {
+    $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+    if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+        if ( isset( $actions['deactivate'] ) ) {
+            unset( $actions['deactivate'] );
+        }
+    }
+    return $actions;
+}
+
+// Programmatic prevention of early deactivation bypass
+add_action( 'deactivate_plugin', 'vanguard_ap_prevent_deactivation_hook', 10, 1 );
+function vanguard_ap_prevent_deactivation_hook( $plugin ) {
+    if ( $plugin === plugin_basename( __FILE__ ) ) {
+        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+        if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+            wp_die( esc_html__( 'You do not have sufficient permissions to deactivate the Vanguard Admin Protection security plugin.', 'vanguard-admin-protection' ) );
+        }
+    }
+}
+
+// Prevent programmatic deletion (UI bulk block included)
+add_action( 'admin_init', 'vanguard_ap_prevent_bulk_deletion' );
+function vanguard_ap_prevent_bulk_deletion() {
+    global $pagenow;
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    if ( $pagenow === 'plugins.php' && isset( $_GET['action'] ) && $_GET['action'] === 'delete-selected' ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $plugins = isset( $_POST['checked'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['checked'] ) ) : array();
+        if ( in_array( plugin_basename( __FILE__ ), $plugins ) ) {
+            $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+            if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+                wp_die( esc_html__( 'You do not have sufficient permissions to delete the Vanguard Admin Protection plugin.', 'vanguard-admin-protection' ) );
+            }
+        }
+    }
+}
+
+add_action( 'delete_plugin', 'vanguard_ap_prevent_deletion_hook' );
+function vanguard_ap_prevent_deletion_hook( $plugin ) {
+    if ( $plugin === plugin_basename( __FILE__ ) ) {
+        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+        if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+            wp_die( esc_html__( 'You do not have sufficient permissions to delete the Vanguard Admin Protection plugin.', 'vanguard-admin-protection' ) );
+        }
+    }
+}
+
+// REST API
+add_action( 'rest_api_init', 'vanguard_ap_register_rest_routes' );
+function vanguard_ap_register_rest_routes() {
+    register_rest_route( 'vanguard-admin-protection/v1', '/scan', array(
+        'methods'             => array( 'GET', 'POST' ),
+        'callback'            => 'vanguard_ap_external_scan_callback',
+        'permission_callback' => 'vanguard_ap_rest_permission_check',
+    ) );
+}
+
+function vanguard_ap_rest_permission_check( WP_REST_Request $request ) {
+    $token = (string) $request->get_param( 'token' );
+    $secret = (string) get_option( 'vanguard_ap_secret_key' );
+    
+    if ( empty( $secret ) || empty( $token ) || ! hash_equals( $secret, $token ) ) {
+        return new WP_Error( 'rest_forbidden', esc_html__( 'Invalid or missing security token.', 'vanguard-admin-protection' ), array( 'status' => 403 ) );
+    }
+    return true;
+}
+
+function vanguard_ap_external_scan_callback( WP_REST_Request $request ) {
+    require_once VANGUARD_AP_PATH . 'includes/database.php';
+    
+    vanguard_ap_mark_scan_execution();
+    $removed = vanguard_ap_cleanup_unauthorized_admins();
+    $config_ok = vanguard_ap_verify_config_integrity();
+    
+    return rest_ensure_response( array(
+        'status'  => 'success',
+        'message' => esc_html__( 'Security scan completed successfully via external trigger.', 'vanguard-admin-protection' ),
+        'removed' => $removed,
+        'config'  => $config_ok ? 'ok' : 'modified'
+    ) );
+}
