@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.0.5
+ * Version: 4.0.6
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 6.9
  * Requires PHP: 7.4
- * Stable tag: 4.0.5
+ * Stable tag: 4.0.6
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.0.5' );
+define( 'VANGUARD_AP_VERSION', '4.0.6' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 

@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 6.9
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 4.0.5
+Stable tag: 4.0.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.0.6 =
+Critical security update: Improved detection of ghost administrators injected directly into the database.
+
 = 4.0.5 =
 Critical fix: Resolved a deadlock cache flush issue during uninstallation via the UI.
 
@@ -64,6 +67,10 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.0.6 =
+*   **SECURITY ENHANCEMENT:** Upgraded database integrity verification to query wp_usermeta directly, successfully detecting ghost administrators injected natively via direct database connections, bypassing aggressive object caches.
+*   **VERSIONING:** Core bump to 4.0.6.
 
 = 4.0.5 =
 *   **BUG FIX:** Fixed a deadlock issue where clearing the object cache upon deactivation wiped the temporary uninstall unlock transient, preventing UI deletion. Migrated to persistent options.

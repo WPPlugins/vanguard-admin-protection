@@ -29,18 +29,42 @@ function vanguard_ap_create_audit_table() {
 
 // Verify database integrity
 function vanguard_ap_verify_database_integrity() {
+    global $wpdb;
+
     $authorized = get_option( 'vanguard_ap_authorized_admins', array() );
     $restricted = get_option( 'vanguard_ap_restricted_admins', array() );
-    $safe_admins = array_merge( $authorized, $restricted );
     
-    $admins = get_users( array( 
+    if ( ! is_array( $authorized ) ) $authorized = array();
+    if ( ! is_array( $restricted ) ) $restricted = array();
+    
+    $safe_admins = array_map( 'intval', array_merge( $authorized, $restricted ) );
+    
+    // 1. Get via standard WP API (reads from cache if available)
+    $wp_admins = get_users( array( 
         'role' => 'administrator', 
         'fields' => 'ID' 
     ) );
     
+    // 2. Direct DB query to bypass persistent object caching and catch stealth DB injections
+    $capabilities_key = $wpdb->prefix . 'capabilities';
+    $user_level_key   = $wpdb->prefix . 'user_level';
+    
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+    $raw_admins = $wpdb->get_col( $wpdb->prepare(
+        "SELECT user_id FROM {$wpdb->usermeta} WHERE (meta_key = %s AND meta_value LIKE %s) OR (meta_key = %s AND meta_value = '10')",
+        $capabilities_key,
+        '%"administrator"%',
+        $user_level_key
+    ) );
+    
+    // Merge, sanitize and get unique IDs
+    $wp_admins  = array_map( 'intval', $wp_admins );
+    $raw_admins = array_map( 'intval', $raw_admins );
+    $admins     = array_unique( array_merge( $wp_admins, $raw_admins ) );
+    
     $unauthorized = array();
     foreach ( $admins as $admin_id ) {
-        if ( ! in_array( $admin_id, $safe_admins ) ) {
+        if ( ! in_array( $admin_id, $safe_admins, true ) ) {
             $unauthorized[] = $admin_id;
         }
     }
