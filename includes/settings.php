@@ -284,6 +284,13 @@ function vanguard_ap_settings_content() {
             echo '<div class="notice notice-info"><p>' . esc_html__( 'Scan frequency is already set to the selected value.', 'vanguard-admin-protection' ) . '</p></div>';
         }
     }
+
+    // Process POST for Unlock Uninstall
+    if ( isset( $_POST['ap_unlock_uninstall'] ) && check_admin_referer( 'ap_unlock_nonce', 'ap_nonce_unlock' ) ) {
+        update_option( 'vanguard_ap_unlock_uninstall', time() + (15 * MINUTE_IN_SECONDS), false );
+        vanguard_ap_log_audit( 'uninstallation_unlocked', __( 'The uninstallation protection has been temporarily unlocked for 15 minutes.', 'vanguard-admin-protection' ), get_current_user_id() );
+        echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Warning:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Uninstallation protection has been disabled for 15 minutes. You can now delete the plugin from the Plugins page.', 'vanguard-admin-protection' ) . '</p></div>';
+    }
     
     $authorized = get_option( 'vanguard_ap_authorized_admins', array() );
     $restricted = get_option( 'vanguard_ap_restricted_admins', array() );
@@ -505,6 +512,30 @@ function vanguard_ap_settings_content() {
             <li><strong><?php esc_html_e( 'Test Manually:', 'vanguard-admin-protection' ); ?></strong> <?php esc_html_e( 'Log into your server via SSH and try running the exact cron command manually to see the output directly.', 'vanguard-admin-protection' ); ?></li>
         </ol>
         <p class="description"><?php esc_html_e( 'Remember to revert any SSL bypass options and output redirection once debugging is complete for security and cleanliness.', 'vanguard-admin-protection' ); ?></p>
+    </div>
+
+    <hr style="margin: 40px 0;">
+
+    <div style="background: #fff; border-left: 4px solid #d63638; padding: 15px 20px; box-shadow: 0 1px 1px rgba(0,0,0,.04); margin-top: 30px; margin-bottom: 20px;">
+        <h3 style="margin-top: 0; color: #d63638;"><?php esc_html_e( 'Danger Zone', 'vanguard-admin-protection' ); ?></h3>
+        <p><strong><?php esc_html_e( 'Uninstall / Delete Plugin', 'vanguard-admin-protection' ); ?></strong></p>
+        <p><?php esc_html_e( 'By default, this plugin blocks its own deletion to prevent unauthorized users from removing your security. To uninstall the plugin from the WordPress interface, you must temporarily unlock it here.', 'vanguard-admin-protection' ); ?></p>
+        <p><?php esc_html_e( 'Alternatively, you can always delete the plugin folder via FTP or your hosting control panel.', 'vanguard-admin-protection' ); ?></p>
+        
+        <?php 
+        $unlock_time = get_option( 'vanguard_ap_unlock_uninstall' );
+        $is_unlocked = ( $unlock_time && time() <= $unlock_time );
+        if ( $is_unlocked ) : 
+        ?>
+            <div style="background: #fcf0f1; border: 1px solid #d63638; padding: 10px; color: #d63638; font-weight: bold; display: inline-block;">
+                <span class="dashicons dashicons-unlock" style="vertical-align: middle;"></span> <?php esc_html_e( 'Uninstallation is currently UNLOCKED. You have less than 15 minutes to delete the plugin.', 'vanguard-admin-protection' ); ?>
+            </div>
+        <?php else : ?>
+            <form method="post" action="?page=vanguard-admin-protection&tab=settings">
+                <?php wp_nonce_field( 'ap_unlock_nonce', 'ap_nonce_unlock' ); ?>
+                <input type="submit" name="ap_unlock_uninstall" class="button button-danger" style="border-color: #d63638; color: #d63638;" value="<?php esc_attr_e( 'Temporary Unlock (15 Minutes)', 'vanguard-admin-protection' ); ?>" onclick="return confirm('<?php esc_attr_e( 'Are you sure you want to disable uninstallation protection for 15 minutes?', 'vanguard-admin-protection' ); ?>');">
+            </form>
+        <?php endif; ?>
     </div>
     <?php
 }

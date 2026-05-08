@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: Vanguard Admin Protection & Notifications\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-04-14 23:09+0000\n"
-"PO-Revision-Date: 2026-04-30 17:35-0600\n"
+"PO-Revision-Date: 2026-05-07 17:49-0600\n"
 "Last-Translator: \n"
 "Language-Team: Spanish (Mexico) <LL@li.org>\n"
 "Language: es_MX\n"
@@ -548,3 +548,51 @@ msgstr "Comando cURL"
 
 msgid "the primary administrator"
 msgstr "el administrador principal"
+
+msgid "SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation. Please go to the plugin settings and activate the \"Temporary Unlock\" in the Danger Zone, or delete the folder via FTP."
+msgstr "PROTECCIÓN DE SEGURIDAD ACTIVADA: Este plugin bloquea su propia desinstalación. Por favor ve a los ajustes del plugin y activa el \"Desbloqueo Temporal\" en la Zona de Peligro, o elimina la carpeta vía FTP."
+
+msgid "SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation from the WordPress interface to prevent privilege escalation attacks."
+msgstr "PROTECCIÓN DE SEGURIDAD ACTIVADA: Este plugin bloquea su propia desinstalación desde la interfaz de WordPress para evitar ataques de escalada de privilegios."
+
+msgid "How to delete it?"
+msgstr "¿Cómo eliminarlo?"
+
+msgid "Access the plugin settings and activate the \"Temporary Unlock\" in the Danger Zone."
+msgstr "Accede a los ajustes del plugin y activa el \"Desbloqueo Temporal\" en la Zona de Peligro."
+
+msgid "Or delete the plugin folder via FTP or File Manager on your server."
+msgstr "O elimina la carpeta del plugin vía FTP o Administrador de Archivos en tu servidor."
+
+msgid "Access Denied"
+msgstr "Acceso Denegado"
+
+msgid "The uninstallation protection has been temporarily unlocked for 15 minutes."
+msgstr "La protección de desinstalación ha sido desbloqueada temporalmente por 15 minutos."
+
+msgid "Warning:"
+msgstr "Advertencia:"
+
+msgid "Uninstallation protection has been disabled for 15 minutes. You can now delete the plugin from the Plugins page."
+msgstr "La protección de desinstalación ha sido desactivada por 15 minutos. Ahora puedes eliminar el plugin desde la página de Plugins."
+
+msgid "Danger Zone"
+msgstr "Zona de Peligro"
+
+msgid "Uninstall / Delete Plugin"
+msgstr "Desinstalar / Eliminar Plugin"
+
+msgid "By default, this plugin blocks its own deletion to prevent unauthorized users from removing your security. To uninstall the plugin from the WordPress interface, you must temporarily unlock it here."
+msgstr "Por defecto, este plugin bloquea su propia eliminación para evitar que usuarios no autorizados remuevan tu seguridad. Para desinstalar el plugin desde la interfaz de WordPress, debes desbloquearlo temporalmente aquí."
+
+msgid "Alternatively, you can always delete the plugin folder via FTP or your hosting control panel."
+msgstr "Alternativamente, siempre puedes eliminar la carpeta del plugin vía FTP o en el panel de control de tu hosting."
+
+msgid "Uninstallation is currently UNLOCKED. You have less than 15 minutes to delete the plugin."
+msgstr "La desinstalación está DESBLOQUEADA. Tienes menos de 15 minutos para eliminar el plugin."
+
+msgid "Temporary Unlock (15 Minutes)"
+msgstr "Desbloqueo Temporal (15 Minutos)"
+
+msgid "Are you sure you want to disable uninstallation protection for 15 minutes?"
+msgstr "¿Estás seguro de que deseas desactivar la protección de desinstalación por 15 minutos?"

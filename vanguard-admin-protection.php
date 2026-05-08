@@ -1,15 +1,16 @@
 <?php
 /**
  * Plugin Name: Vanguard Admin Protection & Notifications
- * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-plugin/
+ * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.0.4
+ * Version: 4.0.5
  * Author: @luisescoffie
+ * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 6.9
  * Requires PHP: 7.4
- * Stable tag: 4.0.4
+ * Stable tag: 4.0.5
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -29,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.0.4' );
+define( 'VANGUARD_AP_VERSION', '4.0.5' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 
@@ -182,9 +183,10 @@ function vanguard_ap_prevent_bulk_deletion() {
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
         $plugins = isset( $_POST['checked'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['checked'] ) ) : array();
         if ( in_array( plugin_basename( __FILE__ ), $plugins ) ) {
-            $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-            if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
-                wp_die( esc_html__( 'You do not have sufficient permissions to delete the Vanguard Admin Protection plugin.', 'vanguard-admin-protection' ) );
+            $unlock_time = get_option( 'vanguard_ap_unlock_uninstall' );
+            $is_unlocked = ( $unlock_time && time() <= $unlock_time );
+            if ( ! $is_unlocked ) {
+                wp_die( esc_html__( 'SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation. Please go to the plugin settings and activate the "Temporary Unlock" in the Danger Zone, or delete the folder via FTP.', 'vanguard-admin-protection' ) );
             }
         }
     }
@@ -193,9 +195,16 @@ function vanguard_ap_prevent_bulk_deletion() {
 add_action( 'delete_plugin', 'vanguard_ap_prevent_deletion_hook' );
 function vanguard_ap_prevent_deletion_hook( $plugin ) {
     if ( $plugin === plugin_basename( __FILE__ ) ) {
-        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-        if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
-            wp_die( esc_html__( 'You do not have sufficient permissions to delete the Vanguard Admin Protection plugin.', 'vanguard-admin-protection' ) );
+        $unlock_time = get_option( 'vanguard_ap_unlock_uninstall' );
+        $is_unlocked = ( $unlock_time && time() <= $unlock_time );
+
+        if ( ! $is_unlocked ) {
+            $message = esc_html__( 'SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation from the WordPress interface to prevent privilege escalation attacks.', 'vanguard-admin-protection' ) . '<br><br>';
+            $message .= '<strong>' . esc_html__( 'How to delete it?', 'vanguard-admin-protection' ) . '</strong><br>';
+            $message .= '1. ' . esc_html__( 'Access the plugin settings and activate the "Temporary Unlock" in the Danger Zone.', 'vanguard-admin-protection' ) . '<br>';
+            $message .= '2. ' . esc_html__( 'Or delete the plugin folder via FTP or File Manager on your server.', 'vanguard-admin-protection' );
+            
+            wp_die( wp_kses_post( $message ), esc_html__( 'Access Denied', 'vanguard-admin-protection' ), array( 'back_link' => true ) );
         }
     }
 }

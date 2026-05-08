@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 6.9
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 4.0.4
+Stable tag: 4.0.5
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.0.5 =
+Critical fix: Resolved a deadlock cache flush issue during uninstallation via the UI.
+
 = 4.0.4 =
 Minor core update to allow extensibility and official Pro integrations.
 
@@ -61,6 +64,10 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.0.5 =
+*   **BUG FIX:** Fixed a deadlock issue where clearing the object cache upon deactivation wiped the temporary uninstall unlock transient, preventing UI deletion. Migrated to persistent options.
+*   **VERSIONING:** Core bump to 4.0.5.
 
 = 4.0.4 =
 *   **FEATURE:** Added core hooks (`do_action`) to `audit.php` to permit extensibility and integrations with the new Pro Add-On (Slack, Telegram, etc).
