@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.0.8
+ * Version: 4.0.9
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 7.0
  * Requires PHP: 7.4
- * Stable tag: 4.0.8
+ * Stable tag: 4.0.9
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,9 +30,37 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.0.8' );
+define( 'VANGUARD_AP_VERSION', '4.0.9' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
+
+/**
+ * Tracks whether a privileged operation was initiated internally by Vanguard.
+ *
+ * @param bool|null $state Optional state to set.
+ * @return bool Current internal operation state.
+ */
+function vanguard_ap_internal_op( $state = null ) {
+    static $internal = false;
+    if ( null !== $state ) {
+        $internal = (bool) $state;
+    }
+    return $internal;
+}
+
+/**
+ * Checks whether the current user is an explicitly authorized full administrator.
+ *
+ * @return bool True if current user is in the authorized admins list.
+ */
+function vanguard_ap_is_current_user_authorized() {
+    $current_user_id = (int) get_current_user_id();
+    if ( $current_user_id <= 0 ) {
+        return false;
+    }
+    $authorized = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
+    return in_array( $current_user_id, $authorized, true );
+}
 
 // Add custom cron schedules
 add_filter( 'cron_schedules', 'vanguard_ap_custom_cron_schedules' );
@@ -57,7 +85,9 @@ add_action( 'plugins_loaded', 'vanguard_ap_migrate_secret_key' );
 function vanguard_ap_migrate_secret_key() {
     $key = get_option( 'vanguard_ap_secret_key' );
     if ( $key && preg_match( '/[^a-zA-Z0-9]/', $key ) ) {
+        vanguard_ap_internal_op( true );
         update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
+        vanguard_ap_internal_op( false );
     }
 }
 
@@ -66,14 +96,16 @@ register_activation_hook( __FILE__, 'vanguard_ap_activate' );
 function vanguard_ap_activate() {
     require_once VANGUARD_AP_PATH . 'includes/database.php';
     
+    vanguard_ap_internal_op( true );
+
     // Create audit table
     vanguard_ap_create_audit_table();
 
     // Initialize authorized administrators option with the current user
-    $current_user_id = get_current_user_id();
-    if ( $current_user_id ) {
-        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-        if ( ! in_array( $current_user_id, $authorized_admins ) ) {
+    $current_user_id = (int) get_current_user_id();
+    if ( $current_user_id > 0 ) {
+        $authorized_admins = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
+        if ( ! in_array( $current_user_id, $authorized_admins, true ) ) {
             $authorized_admins[] = $current_user_id;
             update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
         }
@@ -103,6 +135,8 @@ function vanguard_ap_activate() {
         update_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
     }
 
+    vanguard_ap_internal_op( false );
+
     vanguard_ap_clear_all_scheduled_events();
 
     $scan_frequency = get_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
@@ -130,6 +164,8 @@ function vanguard_ap_uninstall() {
     global $wpdb;
     $table_name = $wpdb->prefix . 'vanguard_ap_audit';
 
+    vanguard_ap_internal_op( true );
+
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
     $wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
 
@@ -142,6 +178,9 @@ function vanguard_ap_uninstall() {
     delete_option( 'vanguard_ap_config_hash' );
     delete_option( 'vanguard_ap_scan_frequency' );
     delete_option( 'vanguard_ap_last_scan_time' );
+    delete_option( 'vanguard_ap_unlock_uninstall' );
+
+    vanguard_ap_internal_op( false );
 
     vanguard_ap_clear_all_scheduled_events();
 }
@@ -154,8 +193,7 @@ require_once VANGUARD_AP_PATH . 'includes/settings.php';
 // UI Prevent unauthorized plugin deactivation
 add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), 'vanguard_ap_disable_deactivation' );
 function vanguard_ap_disable_deactivation( $actions ) {
-    $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-    if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+    if ( ! vanguard_ap_is_current_user_authorized() ) {
         if ( isset( $actions['deactivate'] ) ) {
             unset( $actions['deactivate'] );
         }
@@ -167,8 +205,7 @@ function vanguard_ap_disable_deactivation( $actions ) {
 add_action( 'deactivate_plugin', 'vanguard_ap_prevent_deactivation_hook', 10, 1 );
 function vanguard_ap_prevent_deactivation_hook( $plugin ) {
     if ( $plugin === plugin_basename( __FILE__ ) ) {
-        $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-        if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+        if ( ! vanguard_ap_is_current_user_authorized() ) {
             wp_die( esc_html__( 'You do not have sufficient permissions to deactivate the Vanguard Admin Protection security plugin.', 'vanguard-admin-protection' ) );
         }
     }
@@ -179,13 +216,16 @@ add_action( 'admin_init', 'vanguard_ap_prevent_bulk_deletion' );
 function vanguard_ap_prevent_bulk_deletion() {
     global $pagenow;
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-    if ( $pagenow === 'plugins.php' && isset( $_GET['action'] ) && $_GET['action'] === 'delete-selected' ) {
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing
-        $plugins = isset( $_POST['checked'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['checked'] ) ) : array();
-        if ( in_array( plugin_basename( __FILE__ ), $plugins ) ) {
-            $unlock_time = get_option( 'vanguard_ap_unlock_uninstall' );
-            $is_unlocked = ( $unlock_time && time() <= $unlock_time );
-            if ( ! $is_unlocked ) {
+    $action  = isset( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : '';
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    $action2 = isset( $_REQUEST['action2'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action2'] ) ) : '';
+    if ( 'plugins.php' === $pagenow && ( 'delete-selected' === $action || 'delete-selected' === $action2 ) ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $plugins = isset( $_REQUEST['checked'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_REQUEST['checked'] ) ) : array();
+        if ( in_array( plugin_basename( __FILE__ ), $plugins, true ) ) {
+            $unlock_time = (int) get_option( 'vanguard_ap_unlock_uninstall', 0 );
+            $is_unlocked = ( $unlock_time > 0 && time() <= $unlock_time );
+            if ( ! $is_unlocked || ! vanguard_ap_is_current_user_authorized() ) {
                 wp_die( esc_html__( 'SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation. Please go to the plugin settings and activate the "Temporary Unlock" in the Danger Zone, or delete the folder via FTP.', 'vanguard-admin-protection' ) );
             }
         }
@@ -195,10 +235,10 @@ function vanguard_ap_prevent_bulk_deletion() {
 add_action( 'delete_plugin', 'vanguard_ap_prevent_deletion_hook' );
 function vanguard_ap_prevent_deletion_hook( $plugin ) {
     if ( $plugin === plugin_basename( __FILE__ ) ) {
-        $unlock_time = get_option( 'vanguard_ap_unlock_uninstall' );
-        $is_unlocked = ( $unlock_time && time() <= $unlock_time );
+        $unlock_time = (int) get_option( 'vanguard_ap_unlock_uninstall', 0 );
+        $is_unlocked = ( $unlock_time > 0 && time() <= $unlock_time );
 
-        if ( ! $is_unlocked ) {
+        if ( ! $is_unlocked || ! vanguard_ap_is_current_user_authorized() ) {
             $message = esc_html__( 'SECURITY PROTECTION ACTIVE: This plugin blocks its own uninstallation from the WordPress interface to prevent privilege escalation attacks.', 'vanguard-admin-protection' ) . '<br><br>';
             $message .= '<strong>' . esc_html__( 'How to delete it?', 'vanguard-admin-protection' ) . '</strong><br>';
             $message .= '1. ' . esc_html__( 'Access the plugin settings and activate the "Temporary Unlock" in the Danger Zone.', 'vanguard-admin-protection' ) . '<br>';

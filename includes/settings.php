@@ -43,17 +43,19 @@ function vanguard_ap_main_tabbed_page() {
         wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'vanguard-admin-protection' ) );
     }
 
-    $current_user_id = get_current_user_id();
-    $primary_admin_id = absint( get_option( 'vanguard_ap_primary_admin_id', 0 ) );
-    $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
+    $current_user_id   = (int) get_current_user_id();
+    $primary_admin_id  = absint( get_option( 'vanguard_ap_primary_admin_id', 0 ) );
+    $authorized_admins = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
 
-    $is_primary_admin = ( $current_user_id === $primary_admin_id && $primary_admin_id !== 0 );
-    $is_authorized_by_list = in_array( $current_user_id, $authorized_admins );
+    $is_primary_admin      = ( $current_user_id === $primary_admin_id && 0 !== $primary_admin_id );
+    $is_authorized_by_list = in_array( $current_user_id, $authorized_admins, true );
 
     if ( $is_primary_admin ) {
         if ( ! $is_authorized_by_list ) {
             $authorized_admins[] = $current_user_id;
+            vanguard_ap_internal_op( true );
             update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
+            vanguard_ap_internal_op( false );
             vanguard_ap_log_audit( 'primary_admin_reauthorized', __( 'The primary administrator was automatically re-authorized.', 'vanguard-admin-protection' ), $current_user_id );
             echo '<div class="notice notice-success"><p><strong>' . esc_html__( 'Welcome!', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'You have been automatically re-authorized as the primary administrator.', 'vanguard-admin-protection' ) . '</p></div>';
         }
@@ -219,18 +221,20 @@ function vanguard_ap_settings_content() {
             $new_authorized = array_unique( $new_authorized );
             $new_restricted = array_unique( $new_restricted );
             
+            vanguard_ap_internal_op( true );
             update_option( 'vanguard_ap_authorized_admins', $new_authorized );
             update_option( 'vanguard_ap_restricted_admins', $new_restricted );
+            vanguard_ap_internal_op( false );
             
             vanguard_ap_log_audit( 'settings_updated', __( 'The list of protected administrators was updated.', 'vanguard-admin-protection' ), $current_user_id );
             
             // Degrade removed explicitly
             if ( ! empty( $removed_admins ) ) {
-                remove_action( 'set_user_role', 'vanguard_ap_block_role_change', 10 );
+                vanguard_ap_internal_op( true );
                 foreach ( $removed_admins as $r_id ) {
                     if ( $r_id === $primary_admin_id ) continue;
                     $user_to_degrade = new WP_User( $r_id );
-                    if ( $user_to_degrade->exists() && in_array( 'administrator', (array) $user_to_degrade->roles ) ) {
+                    if ( $user_to_degrade->exists() && in_array( 'administrator', (array) $user_to_degrade->roles, true ) ) {
                         $user_to_degrade->set_role( 'subscriber' );
 
                         /* translators: %1$s: Removed administrator's ID, %2$s: User ID who performed the action */
@@ -254,7 +258,7 @@ function vanguard_ap_settings_content() {
                         );
                     }
                 }
-                add_action( 'set_user_role', 'vanguard_ap_block_role_change', 10, 3 );
+                vanguard_ap_internal_op( false );
             }
             
             echo '<div class="notice notice-success"><p>' . esc_html__( 'Settings saved successfully.', 'vanguard-admin-protection' ) . '</p></div>';
@@ -571,10 +575,10 @@ function vanguard_ap_authorize_admins_content() {
                         $authorized_admins[] = $user_id;
                         $authorized_admins = array_unique( $authorized_admins );
                         
+                        vanguard_ap_internal_op( true );
                         $user = new WP_User( $user_id );
-                        remove_action( 'set_user_role', 'vanguard_ap_block_role_change', 10 );
                         $user->set_role( 'administrator' );
-                        add_action( 'set_user_role', 'vanguard_ap_block_role_change', 10, 3 );
+                        vanguard_ap_internal_op( false );
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
                         $log_desc = __( 'User ID %1$s authorized as FULL Administrator by user ID %2$s.', 'vanguard-admin-protection' );
@@ -589,10 +593,10 @@ function vanguard_ap_authorize_admins_content() {
                         $restricted_admins[] = $user_id;
                         $restricted_admins = array_unique( $restricted_admins );
 
+                        vanguard_ap_internal_op( true );
                         $user = new WP_User( $user_id );
-                        remove_action( 'set_user_role', 'vanguard_ap_block_role_change', 10 );
                         $user->set_role( 'administrator' );
-                        add_action( 'set_user_role', 'vanguard_ap_block_role_change', 10, 3 );
+                        vanguard_ap_internal_op( false );
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
                         $log_desc = __( 'User ID %1$s authorized as RESTRICTED Administrator by user ID %2$s.', 'vanguard-admin-protection' );
@@ -606,9 +610,9 @@ function vanguard_ap_authorize_admins_content() {
                     } elseif ( isset( $_POST['ap_reject_admins'] ) ) {
                         $user = new WP_User( $user_id );
                         if ( $user->exists() ) {
-                            remove_action( 'set_user_role', 'vanguard_ap_block_role_change', 10 );
+                            vanguard_ap_internal_op( true );
                             $user->set_role( 'subscriber' );
-                            add_action( 'set_user_role', 'vanguard_ap_block_role_change', 10, 3 );
+                            vanguard_ap_internal_op( false );
                         }
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
@@ -622,9 +626,11 @@ function vanguard_ap_authorize_admins_content() {
                     }
                 }
             }
+            vanguard_ap_internal_op( true );
             update_option( 'vanguard_ap_authorized_admins', $authorized_admins );
             update_option( 'vanguard_ap_restricted_admins', $restricted_admins );
             update_option( 'vanguard_ap_pending_admins', $pending_admins );
+            vanguard_ap_internal_op( false );
 
             /* translators: %1$s: Number of processed requests */
             $success_message_base = __( '%1$s request(s) processed successfully.', 'vanguard-admin-protection' );
@@ -684,14 +690,29 @@ function vanguard_ap_authorize_admins_content() {
     <?php
 }
 
+// Early handler for CSV Export before admin headers are sent
+add_action( 'admin_init', 'vanguard_ap_handle_csv_export' );
+function vanguard_ap_handle_csv_export() {
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    $page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    $export = isset( $_GET['export'] ) ? sanitize_text_field( wp_unslash( $_GET['export'] ) ) : '';
+    if ( 'vanguard-admin-protection-audit' === $page && 'csv' === $export ) {
+        if ( ! current_user_can( 'manage_options' ) || ! vanguard_ap_is_current_user_authorized() ) {
+            wp_die( esc_html__( 'You are not authorized to view or manage the Vanguard Admin Protection Audit Logs.', 'vanguard-admin-protection' ) );
+        }
+        check_admin_referer( 'ap_export_logs_nonce', 'ap_nonce_export' );
+        vanguard_ap_export_audit_logs( 'csv' );
+    }
+}
+
 // Audit Page (kept as a separate submenu)
 function vanguard_ap_audit_page() {
     if ( ! current_user_can( 'manage_options' ) ) {
         wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'vanguard-admin-protection' ) );
     }
 
-    $authorized_admins = get_option( 'vanguard_ap_authorized_admins', array() );
-    if ( ! in_array( get_current_user_id(), $authorized_admins ) ) {
+    if ( ! vanguard_ap_is_current_user_authorized() ) {
         wp_die( esc_html__( 'You are not authorized to view or manage the Vanguard Admin Protection Audit Logs.', 'vanguard-admin-protection' ) );
     }
     
@@ -703,11 +724,6 @@ function vanguard_ap_audit_page() {
         } else {
             echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Error:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'There was a problem trying to delete the audit logs.', 'vanguard-admin-protection' ) . '</p></div>';
         }
-    }
-
-    // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-    if ( isset( $_GET['export'] ) && $_GET['export'] === 'csv' ) {
-        vanguard_ap_export_audit_logs( 'csv' );
     }
     
     // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -737,7 +753,7 @@ function vanguard_ap_audit_page() {
             </form>
             
             <div class="ap-audit-actions">
-                <a href="<?php echo esc_url( admin_url( 'admin.php?page=vanguard-admin-protection-audit&export=csv' ) ); ?>" class="button button-secondary"><?php esc_html_e( 'Export to CSV', 'vanguard-admin-protection' ); ?></a>
+                <a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin.php?page=vanguard-admin-protection-audit&export=csv' ), 'ap_export_logs_nonce', 'ap_nonce_export' ) ); ?>" class="button button-secondary"><?php esc_html_e( 'Export to CSV', 'vanguard-admin-protection' ); ?></a>
                 <form method="post" style="display:inline-block;">
                     <?php wp_nonce_field( 'ap_delete_logs_nonce', 'ap_nonce_delete_logs' ); ?>
                     <input type="submit" name="ap_delete_audit_logs" class="button button-danger" value="<?php esc_attr_e( 'Delete All Logs', 'vanguard-admin-protection' ); ?>" onclick="return confirm('<?php esc_attr_e( 'Are you sure you want to delete ALL audit logs? This action is irreversible.', 'vanguard-admin-protection' ); ?>');">

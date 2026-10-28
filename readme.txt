@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.8
+Stable tag: 4.0.9
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.0.9 =
+Critical security hardening: Closes unauthenticated (user_id 0) capability escalation vectors, protects plugin options against tampering via options.php, and hardens Restricted Administrator boundaries.
+
 = 4.0.6 =
 Critical security update: Improved detection of ghost administrators injected directly into the database.
 
@@ -67,6 +70,12 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.0.9 =
+*   **VULNERABILITY PATCH (Unauthenticated Context Protection):** Hardened Levels 2, 3, and 4 (`set_user_role`, `add_user_role`, `update_user_metadata`, `add_user_metadata`) to strictly block privilege escalation attempts originating from unauthenticated contexts (`user_id = 0`).
+*   **VULNERABILITY PATCH (Option Tampering Prevention):** Added `pre_update_option` and `pre_delete_option` guards on all plugin security options and `active_plugins` to prevent Restricted Administrators from escalating privileges via `/wp-admin/options.php`.
+*   **SECURITY ENHANCEMENT (Restricted Admin Scope):** Scoped `update_user_metadata` blocking specifically to administrator capabilities/levels so Restricted Administrators can safely manage standard non-admin users while being blocked from built-in plugin/theme file editors (`edit_plugins`, `edit_themes`, `edit_files`).
+*   **AUDIT & EXPORT FIXES:** Fixed `TRUNCATE` execution order in `vanguard_ap_delete_all_audit_logs()` to preserve the deletion trace, hardened IP validation with `filter_var(FILTER_VALIDATE_IP)`, and moved CSV export to `admin_init` with strict nonce verification.
 
 = 4.0.8 =
 *   **COMPATIBILITY:** Verified and tested up to WordPress 7.1.4.

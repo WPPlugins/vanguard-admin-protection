@@ -78,7 +78,7 @@ function vanguard_ap_cleanup_unauthorized_admins() {
     $count = 0;
     
     if ( ! empty( $unauthorized ) ) {
-        remove_action( 'set_user_role', 'vanguard_ap_block_role_change', 10 );
+        vanguard_ap_internal_op( true );
         
         foreach ( $unauthorized as $user_id ) {
             $user = new WP_User( $user_id );
@@ -95,7 +95,7 @@ function vanguard_ap_cleanup_unauthorized_admins() {
             $count++;
         }
         
-        add_action( 'set_user_role', 'vanguard_ap_block_role_change', 10, 3 );
+        vanguard_ap_internal_op( false );
         
         if ( $count > 0 ) {
             /* translators: %1$s: Number of unauthorized administrators */

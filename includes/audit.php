@@ -3,16 +3,26 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 // Get Real IP
 function vanguard_ap_get_client_ip() {
-    $ip = '127.0.0.1';
-    if ( ! empty( $_SERVER['HTTP_CLIENT_IP'] ) ) {
-        $ip = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CLIENT_IP'] ) );
-    } elseif ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
-        $ips = explode(',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-        $ip = trim($ips[0]);
-    } elseif ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
-        $ip = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
+    $candidates = array();
+    if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
+        $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) );
     }
-    return $ip;
+    if ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
+        $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
+    }
+    if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
+        $ips = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
+        $candidates[] = trim( $ips[0] );
+    }
+    if ( ! empty( $_SERVER['HTTP_CLIENT_IP'] ) ) {
+        $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CLIENT_IP'] ) );
+    }
+    foreach ( $candidates as $candidate ) {
+        if ( filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
+            return $candidate;
+        }
+    }
+    return '127.0.0.1';
 }
 
 // Log to audit
@@ -103,7 +113,9 @@ function vanguard_ap_get_security_stats() {
 
 // Export logs
 function vanguard_ap_export_audit_logs( $format = 'csv' ) {
-    if ( ! current_user_can( 'manage_options' ) ) return;
+    if ( ! current_user_can( 'manage_options' ) || ! vanguard_ap_is_current_user_authorized() ) {
+        return;
+    }
     
     $logs = vanguard_ap_get_audit_logs( 5000 );
     
@@ -152,6 +164,9 @@ function vanguard_ap_delete_all_audit_logs() {
     global $wpdb;
     $table_name = $wpdb->prefix . 'vanguard_ap_audit';
 
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+    $deleted_rows = $wpdb->query( "TRUNCATE TABLE {$table_name}" );
+
     /* translators: %1$s: User ID */
     $description_base = __( 'All audit logs were deleted by user ID %1$s.', 'vanguard-admin-protection' );
     vanguard_ap_log_audit( 
@@ -159,9 +174,6 @@ function vanguard_ap_delete_all_audit_logs() {
         sprintf( $description_base, get_current_user_id() ), 
         get_current_user_id() 
     );
-
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
-    $deleted_rows = $wpdb->query( "TRUNCATE TABLE {$table_name}" );
 
     return $deleted_rows;
 }
