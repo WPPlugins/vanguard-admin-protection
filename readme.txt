@@ -2,9 +2,9 @@
 Contributors: luisescoffie
 Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.7
+Stable tag: 4.0.8
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -67,6 +67,9 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.0.8 =
+*   **COMPATIBILITY:** Verified and tested up to WordPress 7.1.4.
 
 = 4.0.7 =
 *   **COMPATIBILITY:** Verified and tested up to WordPress 7.0.
