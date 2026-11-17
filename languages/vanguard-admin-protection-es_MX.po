@@ -596,3 +596,9 @@ msgstr "Desbloqueo Temporal (15 Minutos)"
 
 msgid "Are you sure you want to disable uninstallation protection for 15 minutes?"
 msgstr "¿Estás seguro de que deseas desactivar la protección de desinstalación por 15 minutos?"
+
+msgid "CDN / Proxy Cache Notice:"
+msgstr "Aviso de Caché CDN / Proxy:"
+
+msgid "If your site operates behind a CDN/WAF or reverse proxy, or when triggering this endpoint from external uptime monitors, always configure the monitor to use the HTTP POST method (or add a Cache Bypass rule for /wp-json/vanguard-admin-protection/*) to prevent GET responses from being cached."
+msgstr "Si tu sitio opera detrás de un CDN/WAF o proxy inverso, o al activar este endpoint desde monitores externos, configura siempre el monitor para usar el método HTTP POST (o agrega una regla de exclusión de caché para /wp-json/vanguard-admin-protection/*) para evitar que las respuestas GET se almacenen en caché."

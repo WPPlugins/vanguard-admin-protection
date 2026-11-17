@@ -426,6 +426,10 @@ function vanguard_ap_settings_content() {
                         <?php echo esc_url( $cron_url ); ?>
                     </code>
                     <p class="description"><?php esc_html_e( 'Keep this URL secret. It contains a unique token generated specifically for your site.', 'vanguard-admin-protection' ); ?></p>
+                    <p class="description" style="margin-top: 6px; color: #b32d2e;">
+                        <strong><?php esc_html_e( 'CDN / Proxy Cache Notice:', 'vanguard-admin-protection' ); ?></strong> 
+                        <?php esc_html_e( 'If your site operates behind a CDN/WAF or reverse proxy, or when triggering this endpoint from external uptime monitors, always configure the monitor to use the HTTP POST method (or add a Cache Bypass rule for /wp-json/vanguard-admin-protection/*) to prevent GET responses from being cached.', 'vanguard-admin-protection' ); ?>
+                    </p>
                 </td>
             </tr>
             <tr>

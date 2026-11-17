@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.0.9
+ * Version: 4.0.10
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 7.0
  * Requires PHP: 7.4
- * Stable tag: 4.0.9
+ * Stable tag: 4.0.10
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.0.9' );
+define( 'VANGUARD_AP_VERSION', '4.0.10' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 
@@ -272,14 +272,25 @@ function vanguard_ap_rest_permission_check( WP_REST_Request $request ) {
 function vanguard_ap_external_scan_callback( WP_REST_Request $request ) {
     require_once VANGUARD_AP_PATH . 'includes/database.php';
     
+    if ( ! headers_sent() ) {
+        nocache_headers();
+    }
+
     vanguard_ap_mark_scan_execution();
     $removed = vanguard_ap_cleanup_unauthorized_admins();
     $config_ok = vanguard_ap_verify_config_integrity();
     
-    return rest_ensure_response( array(
+    $response = rest_ensure_response( array(
         'status'  => 'success',
         'message' => esc_html__( 'Security scan completed successfully via external trigger.', 'vanguard-admin-protection' ),
         'removed' => $removed,
         'config'  => $config_ok ? 'ok' : 'modified'
     ) );
+
+    $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+    $response->header( 'Pragma', 'no-cache' );
+    $response->header( 'Expires', 'Wed, 11 Jan 1984 05:00:00 GMT' );
+    $response->header( 'X-LiteSpeed-Cache-Control', 'no-cache' );
+
+    return $response;
 }

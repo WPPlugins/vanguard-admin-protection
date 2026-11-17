@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.9
+Stable tag: 4.0.10
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.0.10 =
+Added explicit anti-cache headers to the External Cron REST API endpoint (/v1/scan) to prevent CDN/reverse-proxy caching of GET requests.
+
 = 4.0.9 =
 Critical security hardening: Closes unauthenticated (user_id 0) capability escalation vectors, protects plugin options against tampering via options.php, and hardens Restricted Administrator boundaries.
 
@@ -70,6 +73,10 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.0.10 =
+*   **ENHANCEMENT (External Cron Anti-Cache):** Added strict `no-store, no-cache, must-revalidate, max-age=0`, `Pragma: no-cache`, and `X-LiteSpeed-Cache-Control: no-cache` headers to the `/v1/scan` REST API endpoint to prevent CDNs and reverse proxies from caching external cron responses.
+*   **UI:** Added a configuration notice in the External Cron Settings section advising the use of the HTTP `POST` method on external monitors when behind a CDN/WAF.
 
 = 4.0.9 =
 *   **VULNERABILITY PATCH (Unauthenticated Context Protection):** Hardened Levels 2, 3, and 4 (`set_user_role`, `add_user_role`, `update_user_metadata`, `add_user_metadata`) to strictly block privilege escalation attempts originating from unauthenticated contexts (`user_id = 0`).
