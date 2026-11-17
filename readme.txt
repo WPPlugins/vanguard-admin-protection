@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.10
+Stable tag: 4.0.11
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,11 +48,14 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.0.11 =
+Security and reliability update: Added anti-cache headers for external cron scans, updated translations, and hardened access controls.
+
 = 4.0.10 =
-Added explicit anti-cache headers to the External Cron REST API endpoint (/v1/scan) to prevent CDN/reverse-proxy caching of GET requests.
+Added explicit anti-cache headers to the External Cron REST API endpoint to prevent CDN/reverse-proxy caching.
 
 = 4.0.9 =
-Critical security hardening: Closes unauthenticated (user_id 0) capability escalation vectors, protects plugin options against tampering via options.php, and hardens Restricted Administrator boundaries.
+Security update: General security hardening and access control improvements for Restricted Administrators.
 
 = 4.0.6 =
 Critical security update: Improved detection of ghost administrators injected directly into the database.
@@ -74,15 +77,17 @@ Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
 
+= 4.0.11 =
+*   **ENHANCEMENT:** Synchronized release tag and updated Spanish localization files (`.po`/`.mo`) for the External Cron CDN configuration notice.
+
 = 4.0.10 =
-*   **ENHANCEMENT (External Cron Anti-Cache):** Added strict `no-store, no-cache, must-revalidate, max-age=0`, `Pragma: no-cache`, and `X-LiteSpeed-Cache-Control: no-cache` headers to the `/v1/scan` REST API endpoint to prevent CDNs and reverse proxies from caching external cron responses.
+*   **ENHANCEMENT (External Cron Anti-Cache):** Added strict anti-cache headers to the external cron REST API endpoint to prevent CDNs and reverse proxies from caching scan responses.
 *   **UI:** Added a configuration notice in the External Cron Settings section advising the use of the HTTP `POST` method on external monitors when behind a CDN/WAF.
 
 = 4.0.9 =
-*   **VULNERABILITY PATCH (Unauthenticated Context Protection):** Hardened Levels 2, 3, and 4 (`set_user_role`, `add_user_role`, `update_user_metadata`, `add_user_metadata`) to strictly block privilege escalation attempts originating from unauthenticated contexts (`user_id = 0`).
-*   **VULNERABILITY PATCH (Option Tampering Prevention):** Added `pre_update_option` and `pre_delete_option` guards on all plugin security options and `active_plugins` to prevent Restricted Administrators from escalating privileges via `/wp-admin/options.php`.
-*   **SECURITY ENHANCEMENT (Restricted Admin Scope):** Scoped `update_user_metadata` blocking specifically to administrator capabilities/levels so Restricted Administrators can safely manage standard non-admin users while being blocked from built-in plugin/theme file editors (`edit_plugins`, `edit_themes`, `edit_files`).
-*   **AUDIT & EXPORT FIXES:** Fixed `TRUNCATE` execution order in `vanguard_ap_delete_all_audit_logs()` to preserve the deletion trace, hardened IP validation with `filter_var(FILTER_VALIDATE_IP)`, and moved CSV export to `admin_init` with strict nonce verification.
+*   **SECURITY:** General security hardening and access control improvements across role and capability verification layers.
+*   **SECURITY:** Enhanced protection for plugin configuration options and Restricted Administrator capability boundaries.
+*   **FIX:** Improved audit log retention order on log truncation and hardened CSV export validation.
 
 = 4.0.8 =
 *   **COMPATIBILITY:** Verified and tested up to WordPress 7.1.4.
