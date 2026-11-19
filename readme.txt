@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 4.0.11
+Stable tag: 4.1.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.1.0 =
+Security hardening release: Expanded capability-level protection, core role integrity guards, plugin overwrite prevention, and SHA-256 configuration integrity verification.
+
 = 4.0.11 =
 Security and reliability update: Added anti-cache headers for external cron scans, updated translations, and hardened access controls.
 
@@ -76,6 +79,12 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.1.0 =
+*   **SECURITY:** Expanded real-time and scheduled integrity checks to detect and block unauthorized administrative capability grants and custom privileged roles.
+*   **SECURITY:** Added integrity guards for core role definitions and default user role settings.
+*   **SECURITY:** Prevented unauthorized replacement or overwriting of the plugin package through the admin uploader.
+*   **ENHANCEMENT:** Upgraded configuration file integrity verification to SHA-256 with parent-directory support, hardened client IP detection, and added HTTP header token support for external cron triggers.
 
 = 4.0.11 =
 *   **ENHANCEMENT:** Synchronized release tag and updated Spanish localization files (`.po`/`.mo`) for the External Cron CDN configuration notice.

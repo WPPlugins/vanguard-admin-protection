@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.0.11
+ * Version: 4.1.0
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 7.0
  * Requires PHP: 7.4
- * Stable tag: 4.0.11
+ * Stable tag: 4.1.0
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.0.11' );
+define( 'VANGUARD_AP_VERSION', '4.1.0' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 
@@ -249,6 +249,52 @@ function vanguard_ap_prevent_deletion_hook( $plugin ) {
     }
 }
 
+// Prevent unauthorized plugin overwrite via ZIP upload ("Replace current with uploaded")
+add_filter( 'upgrader_package_options', 'vanguard_ap_prevent_unauthorized_overwrite' );
+function vanguard_ap_prevent_unauthorized_overwrite( $options ) {
+    if ( vanguard_ap_is_current_user_authorized() ) {
+        return $options;
+    }
+
+    $hook_extra = isset( $options['hook_extra'] ) && is_array( $options['hook_extra'] ) ? $options['hook_extra'] : array();
+    $is_target_plugin = false;
+
+    if ( isset( $hook_extra['plugin'] ) && plugin_basename( __FILE__ ) === $hook_extra['plugin'] ) {
+        $is_target_plugin = true;
+    }
+
+    if ( isset( $options['destination'] ) && is_string( $options['destination'] ) && false !== strpos( $options['destination'], 'vanguard-admin-protection' ) ) {
+        $is_target_plugin = true;
+    }
+
+    if ( $is_target_plugin ) {
+        wp_die(
+            esc_html__( 'SECURITY PROTECTION ACTIVE: You do not have sufficient permissions to overwrite or replace the Vanguard Admin Protection security plugin.', 'vanguard-admin-protection' ),
+            esc_html__( 'Access Denied', 'vanguard-admin-protection' ),
+            array( 'back_link' => true )
+        );
+    }
+
+    return $options;
+}
+
+add_filter( 'upgrader_source_selection', 'vanguard_ap_prevent_zip_slug_overwrite', 10, 4 );
+function vanguard_ap_prevent_zip_slug_overwrite( $source, $remote_source, $upgrader, $hook_extra = array() ) {
+    if ( vanguard_ap_is_current_user_authorized() ) {
+        return $source;
+    }
+
+    $type = isset( $hook_extra['type'] ) ? $hook_extra['type'] : '';
+    if ( 'plugin' === $type && 'vanguard-admin-protection' === basename( untrailingslashit( (string) $source ) ) ) {
+        return new WP_Error(
+            'vanguard_ap_overwrite_blocked',
+            esc_html__( 'SECURITY PROTECTION ACTIVE: You do not have sufficient permissions to overwrite or replace the Vanguard Admin Protection security plugin.', 'vanguard-admin-protection' )
+        );
+    }
+
+    return $source;
+}
+
 // REST API
 add_action( 'rest_api_init', 'vanguard_ap_register_rest_routes' );
 function vanguard_ap_register_rest_routes() {
@@ -260,8 +306,9 @@ function vanguard_ap_register_rest_routes() {
 }
 
 function vanguard_ap_rest_permission_check( WP_REST_Request $request ) {
-    $token = (string) $request->get_param( 'token' );
-    $secret = (string) get_option( 'vanguard_ap_secret_key' );
+    $header_token = (string) $request->get_header( 'x-vanguard-token' );
+    $token        = ! empty( $header_token ) ? $header_token : (string) $request->get_param( 'token' );
+    $secret       = (string) get_option( 'vanguard_ap_secret_key' );
     
     if ( empty( $secret ) || empty( $token ) || ! hash_equals( $secret, $token ) ) {
         return new WP_Error( 'rest_forbidden', esc_html__( 'Invalid or missing security token.', 'vanguard-admin-protection' ), array( 'status' => 403 ) );

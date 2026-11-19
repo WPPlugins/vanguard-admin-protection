@@ -45,15 +45,19 @@ function vanguard_ap_verify_database_integrity() {
         'fields' => 'ID' 
     ) );
     
-    // 2. Direct DB query to bypass persistent object caching and catch stealth DB injections
-    $capabilities_key = $wpdb->prefix . 'capabilities';
-    $user_level_key   = $wpdb->prefix . 'user_level';
+    // 2. Direct DB query to bypass persistent object caching and catch stealth DB injections or shadow admin caps
+    $capabilities_key = $wpdb->get_blog_prefix() . 'capabilities';
+    $user_level_key   = $wpdb->get_blog_prefix() . 'user_level';
     
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
     $raw_admins = $wpdb->get_col( $wpdb->prepare(
-        "SELECT user_id FROM {$wpdb->usermeta} WHERE (meta_key = %s AND meta_value LIKE %s) OR (meta_key = %s AND meta_value = '10')",
+        "SELECT DISTINCT user_id FROM {$wpdb->usermeta} WHERE (meta_key = %s AND (meta_value LIKE %s OR meta_value LIKE %s OR meta_value LIKE %s OR meta_value LIKE %s OR meta_value LIKE %s)) OR (meta_key = %s AND CAST(meta_value AS UNSIGNED) >= 8)",
         $capabilities_key,
         '%"administrator"%',
+        '%"manage_options"%',
+        '%"promote_users"%',
+        '%"activate_plugins"%',
+        '%"install_plugins"%',
         $user_level_key
     ) );
     
@@ -110,26 +114,52 @@ function vanguard_ap_cleanup_unauthorized_admins() {
     return $count;
 }
 
-// Generate config hash
+// Locate wp-config.php (supports standard ABSPATH and hardened parent directory)
+function vanguard_ap_get_config_path() {
+    $standard_path = ABSPATH . 'wp-config.php';
+    if ( file_exists( $standard_path ) ) {
+        return $standard_path;
+    }
+    $parent_path = dirname( untrailingslashit( ABSPATH ) ) . '/wp-config.php';
+    if ( file_exists( $parent_path ) && ! file_exists( dirname( untrailingslashit( ABSPATH ) ) . '/wp-settings.php' ) ) {
+        return $parent_path;
+    }
+    return false;
+}
+
+// Generate config hash (SHA-256)
 function vanguard_ap_get_config_hash() {
-    $config_path = ABSPATH . 'wp-config.php';
-    if ( file_exists( $config_path ) ) {
-        return md5_file( $config_path );
+    $config_path = vanguard_ap_get_config_path();
+    if ( $config_path ) {
+        return hash_file( 'sha256', $config_path );
     }
     return false;
 }
 
 // Verify config integrity
 function vanguard_ap_verify_config_integrity() {
-    $stored_hash = get_option( 'vanguard_ap_config_hash' );
+    $stored_hash  = get_option( 'vanguard_ap_config_hash' );
     $current_hash = vanguard_ap_get_config_hash();
     
     if ( ! $stored_hash && $current_hash ) {
+        vanguard_ap_internal_op( true );
         update_option( 'vanguard_ap_config_hash', $current_hash );
+        vanguard_ap_internal_op( false );
         return true;
     }
+
+    // Seamless migration from legacy 32-char MD5 hashes to SHA-256 without false alerts
+    if ( is_string( $stored_hash ) && 32 === strlen( $stored_hash ) && $current_hash ) {
+        $config_path = vanguard_ap_get_config_path();
+        if ( $config_path && hash_equals( $stored_hash, md5_file( $config_path ) ) ) {
+            vanguard_ap_internal_op( true );
+            update_option( 'vanguard_ap_config_hash', $current_hash );
+            vanguard_ap_internal_op( false );
+            return true;
+        }
+    }
     
-    if ( $stored_hash && $current_hash && $stored_hash !== $current_hash ) {
+    if ( $stored_hash && $current_hash && ! hash_equals( (string) $stored_hash, (string) $current_hash ) ) {
         vanguard_ap_log_audit( 
             'config_file_modified', 
             __( 'A modification in the wp-config.php file was detected', 'vanguard-admin-protection' ), 
@@ -142,7 +172,9 @@ function vanguard_ap_verify_config_integrity() {
             __( 'The integrity hash of your wp-config.php file has changed.', 'vanguard-admin-protection' ) . "\n" . __( 'Verify changes immediately to rule out malicious injections.', 'vanguard-admin-protection' ) 
         );
         
+        vanguard_ap_internal_op( true );
         update_option( 'vanguard_ap_config_hash', $current_hash );
+        vanguard_ap_internal_op( false );
         return false;
     }
     

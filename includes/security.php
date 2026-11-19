@@ -14,15 +14,141 @@ function vanguard_ap_get_protected_options() {
         'vanguard_ap_secret_key',
         'vanguard_ap_scan_frequency',
         'vanguard_ap_unlock_uninstall',
+        'vanguard_ap_config_hash',
     );
+}
+
+/**
+ * Returns the list of administrative capabilities that must never be granted
+ * by unauthorized users or unauthenticated contexts.
+ *
+ * @return array List of privileged capability names.
+ */
+function vanguard_ap_get_privileged_caps() {
+    return array(
+        'administrator',
+        'manage_options',
+        'promote_users',
+        'create_users',
+        'delete_users',
+        'edit_users',
+        'activate_plugins',
+        'install_plugins',
+        'edit_plugins',
+        'delete_plugins',
+        'edit_themes',
+    );
+}
+
+/**
+ * Checks whether a role name is administrator or holds administrative capabilities.
+ *
+ * @param string $role_name Role slug.
+ * @return bool True if privileged.
+ */
+function vanguard_ap_role_is_privileged( $role_name ) {
+    if ( 'administrator' === $role_name ) {
+        return true;
+    }
+    $role_obj = get_role( $role_name );
+    if ( ! $role_obj || ! is_array( $role_obj->capabilities ) ) {
+        return false;
+    }
+    foreach ( vanguard_ap_get_privileged_caps() as $priv_cap ) {
+        if ( ! empty( $role_obj->capabilities[ $priv_cap ] ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Checks whether a capabilities meta value grants administrator or privileged capabilities.
+ *
+ * @param mixed $meta_value Raw or unserialized capabilities value.
+ * @return bool True if privileged.
+ */
+function vanguard_ap_caps_array_is_privileged( $meta_value ) {
+    $caps = is_array( $meta_value ) ? $meta_value : maybe_unserialize( $meta_value );
+    if ( is_array( $caps ) ) {
+        $priv_caps = vanguard_ap_get_privileged_caps();
+        foreach ( $caps as $cap_key => $granted ) {
+            if ( ! $granted ) {
+                continue;
+            }
+            if ( in_array( $cap_key, $priv_caps, true ) || vanguard_ap_role_is_privileged( $cap_key ) ) {
+                return true;
+            }
+        }
+    } elseif ( is_string( $meta_value ) ) {
+        foreach ( vanguard_ap_get_privileged_caps() as $priv_cap ) {
+            if ( false !== strpos( $meta_value, '"' . $priv_cap . '"' ) ) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 function vanguard_ap_register_option_protections() {
     foreach ( vanguard_ap_get_protected_options() as $option_name ) {
         add_filter( "pre_update_option_{$option_name}", 'vanguard_ap_protect_option_update', 10, 3 );
     }
+    global $wpdb;
+    if ( isset( $wpdb ) ) {
+        $roles_option = $wpdb->get_blog_prefix() . 'user_roles';
+        add_filter( "pre_update_option_{$roles_option}", 'vanguard_ap_protect_user_roles_option', 10, 2 );
+    }
 }
 vanguard_ap_register_option_protections();
+
+add_filter( 'pre_update_option_default_role', 'vanguard_ap_protect_default_role_option', 10, 2 );
+function vanguard_ap_protect_default_role_option( $new_value, $old_value ) {
+    if ( vanguard_ap_internal_op() || vanguard_ap_is_current_user_authorized() ) {
+        return $new_value;
+    }
+    if ( vanguard_ap_role_is_privileged( (string) $new_value ) ) {
+        vanguard_ap_log_audit(
+            'unauthorized_default_role_change',
+            __( 'Blocked unauthorized attempt to set a privileged role as the default user role.', 'vanguard-admin-protection' ),
+            (int) get_current_user_id(),
+            array( 'attempted_role' => sanitize_text_field( (string) $new_value ) )
+        );
+        return $old_value;
+    }
+    return $new_value;
+}
+
+function vanguard_ap_protect_user_roles_option( $new_roles, $old_roles ) {
+    if ( vanguard_ap_internal_op() || vanguard_ap_is_current_user_authorized() ) {
+        return $new_roles;
+    }
+    if ( ! is_array( $new_roles ) || ! is_array( $old_roles ) ) {
+        return $new_roles;
+    }
+
+    $priv_caps = vanguard_ap_get_privileged_caps();
+    foreach ( $new_roles as $role_slug => $role_data ) {
+        if ( 'administrator' === $role_slug ) {
+            continue;
+        }
+        $new_caps = isset( $role_data['capabilities'] ) && is_array( $role_data['capabilities'] ) ? $role_data['capabilities'] : array();
+        $old_caps = isset( $old_roles[ $role_slug ]['capabilities'] ) && is_array( $old_roles[ $role_slug ]['capabilities'] ) ? $old_roles[ $role_slug ]['capabilities'] : array();
+
+        foreach ( $priv_caps as $priv_cap ) {
+            if ( ! empty( $new_caps[ $priv_cap ] ) && empty( $old_caps[ $priv_cap ] ) ) {
+                vanguard_ap_log_audit(
+                    'unauthorized_roles_tampering',
+                    __( 'Blocked unauthorized attempt to inject administrative capabilities into WordPress roles.', 'vanguard-admin-protection' ),
+                    (int) get_current_user_id(),
+                    array( 'role' => sanitize_text_field( $role_slug ), 'capability' => $priv_cap )
+                );
+                return $old_roles;
+            }
+        }
+    }
+    return $new_roles;
+}
 
 function vanguard_ap_protect_option_update( $value, $old_value, $option ) {
     if ( vanguard_ap_internal_op() ) {
@@ -130,7 +256,7 @@ function vanguard_ap_block_role_change( $user_id, $role, $old_roles = array() ) 
         return;
     }
 
-    if ( 'administrator' === $role ) {
+    if ( vanguard_ap_role_is_privileged( $role ) ) {
         $user_id         = (int) $user_id;
         $current_user_id = (int) get_current_user_id();
         $authorized      = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
@@ -233,10 +359,7 @@ function vanguard_ap_block_meta_change( $check, $object_id, $meta_key, $meta_val
 
         $grants_admin = false;
         if ( $meta_key === $capabilities_key ) {
-            $caps = is_array( $meta_value ) ? $meta_value : maybe_unserialize( $meta_value );
-            if ( ( is_array( $caps ) && ! empty( $caps['administrator'] ) ) || ( is_string( $meta_value ) && strpos( $meta_value, 'administrator' ) !== false ) ) {
-                $grants_admin = true;
-            }
+            $grants_admin = vanguard_ap_caps_array_is_privileged( $meta_value );
         } elseif ( $meta_key === $role_key && (int) $meta_value >= 8 ) {
             $grants_admin = true;
         }
@@ -272,8 +395,7 @@ function vanguard_ap_monitor_meta_changes( $meta_id, $object_id, $meta_key, $met
     $capabilities_key = $wpdb->get_blog_prefix() . 'capabilities';
     
     if ( $meta_key === $capabilities_key && ! vanguard_ap_is_current_user_authorized() ) {
-        $caps = is_array( $meta_value ) ? $meta_value : maybe_unserialize( $meta_value );
-        $has_admin = ( is_array( $caps ) && ! empty( $caps['administrator'] ) ) || ( is_string( $meta_value ) && strpos( $meta_value, 'administrator' ) !== false );
+        $has_admin = vanguard_ap_caps_array_is_privileged( $meta_value );
 
         if ( $has_admin ) {
             $current_user_id = (int) get_current_user_id();

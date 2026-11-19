@@ -4,18 +4,12 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 // Get Real IP
 function vanguard_ap_get_client_ip() {
     $candidates = array();
-    if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
+    // Only trust Cloudflare header when CF-Ray is present
+    if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) && ! empty( $_SERVER['HTTP_CF_RAY'] ) ) {
         $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) );
     }
     if ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
         $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
-    }
-    if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
-        $ips = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-        $candidates[] = trim( $ips[0] );
-    }
-    if ( ! empty( $_SERVER['HTTP_CLIENT_IP'] ) ) {
-        $candidates[] = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CLIENT_IP'] ) );
     }
     foreach ( $candidates as $candidate ) {
         if ( filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
