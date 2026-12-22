@@ -2,9 +2,9 @@
 Contributors: luisescoffie
 Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 4.1.0
+Stable tag: 4.2.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.2.0 =
+Security hardening release: Added password re-confirmation for sensitive administrator actions, REST API privilege escalation blocking, and Application Password monitoring.
+
 = 4.1.0 =
 Security hardening release: Expanded capability-level protection, core role integrity guards, plugin overwrite prevention, and SHA-256 configuration integrity verification.
 
@@ -79,6 +82,11 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.2.0 =
+*   **SECURITY:** Added mandatory current-password confirmation before promoting pending administrators, modifying administrator access lists, or unlocking plugin uninstallation.
+*   **SECURITY:** Blocked creation or promotion of privileged administrator accounts via the WordPress REST API.
+*   **SECURITY:** Restricted Application Passwords for non-authorized administrators, blocked REST API Application Password creation, and added alerts for administrator email changes.
 
 = 4.1.0 =
 *   **SECURITY:** Expanded real-time and scheduled integrity checks to detect and block unauthorized administrative capability grants and custom privileged roles.

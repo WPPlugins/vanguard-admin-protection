@@ -189,6 +189,12 @@ function vanguard_ap_settings_content() {
 
     // Process POST for Admin Roles
     if ( isset( $_POST['ap_save_settings'] ) && check_admin_referer( 'ap_settings_nonce', 'ap_nonce' ) ) {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $confirm_pass = isset( $_POST['ap_confirm_password'] ) ? (string) wp_unslash( $_POST['ap_confirm_password'] ) : '';
+        if ( ! vanguard_ap_verify_current_user_password( $confirm_pass ) ) {
+            vanguard_ap_log_audit( 'unauthorized_settings_password_failed', __( 'Failed password confirmation when attempting to modify administrator settings.', 'vanguard-admin-protection' ), $current_user_id );
+            echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Error:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Password confirmation failed. Administrator settings were not saved.', 'vanguard-admin-protection' ) . '</p></div>';
+        } else {
         
         $new_authorized = array();
         $new_restricted = array();
@@ -263,6 +269,7 @@ function vanguard_ap_settings_content() {
             
             echo '<div class="notice notice-success"><p>' . esc_html__( 'Settings saved successfully.', 'vanguard-admin-protection' ) . '</p></div>';
         }
+        }
     }
 
     // Process POST for Scan Frequency
@@ -291,9 +298,16 @@ function vanguard_ap_settings_content() {
 
     // Process POST for Unlock Uninstall
     if ( isset( $_POST['ap_unlock_uninstall'] ) && check_admin_referer( 'ap_unlock_nonce', 'ap_nonce_unlock' ) ) {
-        update_option( 'vanguard_ap_unlock_uninstall', time() + (15 * MINUTE_IN_SECONDS), false );
-        vanguard_ap_log_audit( 'uninstallation_unlocked', __( 'The uninstallation protection has been temporarily unlocked for 15 minutes.', 'vanguard-admin-protection' ), get_current_user_id() );
-        echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Warning:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Uninstallation protection has been disabled for 15 minutes. You can now delete the plugin from the Plugins page.', 'vanguard-admin-protection' ) . '</p></div>';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $confirm_pass = isset( $_POST['ap_confirm_password'] ) ? (string) wp_unslash( $_POST['ap_confirm_password'] ) : '';
+        if ( ! vanguard_ap_verify_current_user_password( $confirm_pass ) ) {
+            vanguard_ap_log_audit( 'unauthorized_unlock_password_failed', __( 'Failed password confirmation when attempting to unlock plugin uninstallation.', 'vanguard-admin-protection' ), get_current_user_id() );
+            echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Error:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Password confirmation failed. Uninstallation protection remains active.', 'vanguard-admin-protection' ) . '</p></div>';
+        } else {
+            update_option( 'vanguard_ap_unlock_uninstall', time() + (15 * MINUTE_IN_SECONDS), false );
+            vanguard_ap_log_audit( 'uninstallation_unlocked', __( 'The uninstallation protection has been temporarily unlocked for 15 minutes.', 'vanguard-admin-protection' ), get_current_user_id() );
+            echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Warning:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Uninstallation protection has been disabled for 15 minutes. You can now delete the plugin from the Plugins page.', 'vanguard-admin-protection' ) . '</p></div>';
+        }
     }
     
     $authorized = get_option( 'vanguard_ap_authorized_admins', array() );
@@ -359,6 +373,11 @@ function vanguard_ap_settings_content() {
             </tbody>
         </table>
         
+        <p style="margin-top: 15px;">
+            <label for="ap_settings_confirm_password"><strong><?php esc_html_e( 'Confirm your current password to save administrator changes:', 'vanguard-admin-protection' ); ?></strong></label><br>
+            <input type="password" name="ap_confirm_password" id="ap_settings_confirm_password" autocomplete="current-password" required class="regular-text" style="margin-top: 5px;">
+        </p>
+
         <p class="submit">
             <input type="submit" name="ap_save_settings" class="button button-primary" value="<?php esc_attr_e( 'Save Settings', 'vanguard-admin-protection' ); ?>">
         </p>
@@ -541,6 +560,10 @@ function vanguard_ap_settings_content() {
         <?php else : ?>
             <form method="post" action="?page=vanguard-admin-protection&tab=settings">
                 <?php wp_nonce_field( 'ap_unlock_nonce', 'ap_nonce_unlock' ); ?>
+                <p>
+                    <label for="ap_unlock_confirm_password"><strong><?php esc_html_e( 'Confirm your current password to unlock uninstallation:', 'vanguard-admin-protection' ); ?></strong></label><br>
+                    <input type="password" name="ap_confirm_password" id="ap_unlock_confirm_password" autocomplete="current-password" required class="regular-text" style="margin-top: 5px;">
+                </p>
                 <input type="submit" name="ap_unlock_uninstall" class="button button-danger" style="border-color: #d63638; color: #d63638;" value="<?php esc_attr_e( 'Temporary Unlock (15 Minutes)', 'vanguard-admin-protection' ); ?>" onclick="return confirm('<?php esc_attr_e( 'Are you sure you want to disable uninstallation protection for 15 minutes?', 'vanguard-admin-protection' ); ?>');">
             </form>
         <?php endif; ?>
@@ -554,6 +577,14 @@ function vanguard_ap_authorize_admins_content() {
 
     // Process POST actions for pending users
     if ( ( isset( $_POST['ap_authorize_full'] ) || isset( $_POST['ap_authorize_restricted'] ) || isset( $_POST['ap_reject_admins'] ) ) && check_admin_referer( 'ap_authorize_nonce', 'ap_nonce' ) ) {
+        $requires_password = ( isset( $_POST['ap_authorize_full'] ) || isset( $_POST['ap_authorize_restricted'] ) );
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $confirm_pass = isset( $_POST['ap_confirm_password'] ) ? (string) wp_unslash( $_POST['ap_confirm_password'] ) : '';
+
+        if ( $requires_password && ! vanguard_ap_verify_current_user_password( $confirm_pass ) ) {
+            vanguard_ap_log_audit( 'unauthorized_auth_password_failed', __( 'Failed password confirmation when attempting to authorize a pending administrator.', 'vanguard-admin-protection' ), $current_user_id );
+            echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Error:', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'Password confirmation failed. No administrators were promoted.', 'vanguard-admin-protection' ) . '</p></div>';
+        } else {
         
         $users_to_process = isset( $_POST['pending_users'] ) ? array_map( 'absint', wp_unslash( (array) $_POST['pending_users'] ) ) : array();
         
@@ -642,6 +673,7 @@ function vanguard_ap_authorize_admins_content() {
         } else {
             echo '<div class="notice notice-warning"><p>' . esc_html__( 'No users selected.', 'vanguard-admin-protection' ) . '</p></div>';
         }
+        }
     }
 
     $pending_admins_ids = get_option( 'vanguard_ap_pending_admins', array() );
@@ -684,6 +716,11 @@ function vanguard_ap_authorize_admins_content() {
                 </tbody>
             </table>
             
+            <p style="margin-top: 15px;">
+                <label for="ap_authorize_confirm_password"><strong><?php esc_html_e( 'Confirm your current password (required to promote administrators):', 'vanguard-admin-protection' ); ?></strong></label><br>
+                <input type="password" name="ap_confirm_password" id="ap_authorize_confirm_password" autocomplete="current-password" class="regular-text" style="margin-top: 5px;">
+            </p>
+
             <p class="submit" style="display: flex; gap: 10px; align-items: center;">
                 <input type="submit" name="ap_authorize_full" class="button button-primary" value="<?php esc_attr_e( 'Promote to Full Admin', 'vanguard-admin-protection' ); ?>">
                 <input type="submit" name="ap_authorize_restricted" class="button button-secondary" value="<?php esc_attr_e( 'Promote to Restricted Admin', 'vanguard-admin-protection' ); ?>">

@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.1.0
+ * Version: 4.2.0
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 7.0
  * Requires PHP: 7.4
- * Stable tag: 4.1.0
+ * Stable tag: 4.2.0
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.1.0' );
+define( 'VANGUARD_AP_VERSION', '4.2.0' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 
@@ -60,6 +60,20 @@ function vanguard_ap_is_current_user_authorized() {
     }
     $authorized = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
     return in_array( $current_user_id, $authorized, true );
+}
+
+/**
+ * Verifies the current logged-in user's password for sensitive actions.
+ *
+ * @param string $password Plain-text password submitted by the user.
+ * @return bool True if the password matches the current user's hash.
+ */
+function vanguard_ap_verify_current_user_password( $password ) {
+    $user = wp_get_current_user();
+    if ( ! $user || ! $user->exists() || '' === (string) $password ) {
+        return false;
+    }
+    return (bool) wp_check_password( (string) $password, $user->user_pass, $user->ID );
 }
 
 // Add custom cron schedules

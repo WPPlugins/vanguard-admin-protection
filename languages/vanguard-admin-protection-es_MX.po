@@ -611,3 +611,72 @@ msgstr "Se bloqueó un intento no autorizado de establecer un rol privilegiado c
 
 msgid "Blocked unauthorized attempt to inject administrative capabilities into WordPress roles."
 msgstr "Se bloqueó un intento no autorizado de inyectar capacidades administrativas en los roles de WordPress."
+
+msgid "Failed password confirmation when attempting to modify administrator settings."
+msgstr "Falló la confirmación de contraseña al intentar modificar los ajustes de administradores."
+
+msgid "Password confirmation failed. Administrator settings were not saved."
+msgstr "La confirmación de contraseña falló. No se guardaron los ajustes de administradores."
+
+msgid "Failed password confirmation when attempting to unlock plugin uninstallation."
+msgstr "Falló la confirmación de contraseña al intentar desbloquear la desinstalación del plugin."
+
+msgid "Password confirmation failed. Uninstallation protection remains active."
+msgstr "La confirmación de contraseña falló. La protección de desinstalación sigue activa."
+
+msgid "Confirm your current password to save administrator changes:"
+msgstr "Confirma tu contraseña actual para guardar cambios de administradores:"
+
+msgid "Confirm your current password to unlock uninstallation:"
+msgstr "Confirma tu contraseña actual para desbloquear la desinstalación:"
+
+msgid "Failed password confirmation when attempting to authorize a pending administrator."
+msgstr "Falló la confirmación de contraseña al intentar autorizar a un administrador pendiente."
+
+msgid "Password confirmation failed. No administrators were promoted."
+msgstr "La confirmación de contraseña falló. No se promovió a ningún administrador."
+
+msgid "Confirm your current password (required to promote administrators):"
+msgstr "Confirma tu contraseña actual (obligatorio para promover administradores):"
+
+msgid "Blocked attempt to create or promote a privileged administrator via the REST API."
+msgstr "Se bloqueó un intento de crear o promover a un administrador privilegiado mediante la REST API."
+
+msgid "Critical Security: REST API Admin Creation Blocked"
+msgstr "Seguridad Crítica: Creación de Administrador vía REST API Bloqueada"
+
+msgid "An attempt to create or promote a privileged administrator via the WordPress REST API was blocked."
+msgstr "Se bloqueó un intento de crear o promover a un administrador privilegiado mediante la REST API de WordPress."
+
+msgid "Security: Creating or promoting privileged administrators via the REST API is blocked by Vanguard Admin Protection."
+msgstr "Seguridad: Crear o promover administradores privilegiados mediante la REST API está bloqueado por Vanguard Admin Protection."
+
+msgid "Blocked attempt to create an Application Password via the REST API."
+msgstr "Se bloqueó un intento de crear una Contraseña de Aplicación mediante la REST API."
+
+msgid "Critical Security: REST API Application Password Blocked"
+msgstr "Seguridad Crítica: Contraseña de Aplicación vía REST API Bloqueada"
+
+msgid "An attempt to create a WordPress Application Password via the REST API was blocked."
+msgstr "Se bloqueó un intento de crear una Contraseña de Aplicación de WordPress mediante la REST API."
+
+msgid "Security: Creating Application Passwords via the REST API is blocked by Vanguard Admin Protection."
+msgstr "Seguridad: Crear Contraseñas de Aplicación mediante la REST API está bloqueado por Vanguard Admin Protection."
+
+msgid "Application Password \"%1$s\" created for administrator user ID %2$d."
+msgstr "Contraseña de Aplicación \"%1$s\" creada para el usuario administrador ID %2$d."
+
+msgid "Security Alert: Admin Application Password Created"
+msgstr "Alerta de Seguridad: Contraseña de Aplicación de Administrador Creada"
+
+msgid "Authorized administrator (ID %1$d) email changed from %2$s to %3$s."
+msgstr "El correo del administrador autorizado (ID %1$d) cambió de %2$s a %3$s."
+
+msgid "Critical Security Alert: Authorized Admin Email Changed"
+msgstr "Alerta Crítica de Seguridad: Correo de Administrador Autorizado Modificado"
+
+msgid "[Vanguard Admin Protection] Critical Security Alert: Your Admin Email Was Changed"
+msgstr "[Vanguard Admin Protection] Alerta Crítica de Seguridad: Tu Correo de Administrador Fue Modificado"
+
+msgid "If you did not authorize this change, investigate your site immediately."
+msgstr "Si no autorizaste este cambio, investiga tu sitio inmediatamente."

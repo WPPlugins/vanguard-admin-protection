@@ -443,3 +443,140 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
         WP_CLI::error( __( 'Security: Role changes via WP-CLI are blocked.', 'vanguard-admin-protection' ) );
     }
 }
+
+// ==========================================
+// LEVEL 7: REST API User Creation & Application Passwords Hardening (JS/XSS Defense)
+// ==========================================
+
+add_filter( 'rest_pre_insert_user', 'vanguard_ap_block_rest_privileged_user', 10, 2 );
+function vanguard_ap_block_rest_privileged_user( $prepared_user, $request ) {
+    $requested_roles = array();
+
+    if ( is_object( $prepared_user ) && ! empty( $prepared_user->role ) ) {
+        $requested_roles[] = (string) $prepared_user->role;
+    }
+
+    $param_roles = $request->get_param( 'roles' );
+    if ( is_array( $param_roles ) ) {
+        foreach ( $param_roles as $r ) {
+            $requested_roles[] = (string) $r;
+        }
+    } elseif ( is_string( $param_roles ) && '' !== $param_roles ) {
+        $requested_roles[] = $param_roles;
+    }
+
+    foreach ( array_unique( $requested_roles ) as $role_slug ) {
+        if ( vanguard_ap_role_is_privileged( $role_slug ) ) {
+            $current_user_id = (int) get_current_user_id();
+            vanguard_ap_log_audit(
+                'rest_privileged_user_blocked',
+                __( 'Blocked attempt to create or promote a privileged administrator via the REST API.', 'vanguard-admin-protection' ),
+                $current_user_id,
+                array( 'attempted_role' => sanitize_text_field( $role_slug ), 'route' => (string) $request->get_route() )
+            );
+            vanguard_ap_notify_admins(
+                __( 'Critical Security: REST API Admin Creation Blocked', 'vanguard-admin-protection' ),
+                __( 'An attempt to create or promote a privileged administrator via the WordPress REST API was blocked.', 'vanguard-admin-protection' )
+            );
+            return new WP_Error(
+                'vanguard_ap_rest_admin_blocked',
+                esc_html__( 'Security: Creating or promoting privileged administrators via the REST API is blocked by Vanguard Admin Protection.', 'vanguard-admin-protection' ),
+                array( 'status' => 403 )
+            );
+        }
+    }
+
+    return $prepared_user;
+}
+
+add_filter( 'wp_is_application_passwords_available_for_user', 'vanguard_ap_restrict_app_passwords_for_restricted_admins', 99, 2 );
+function vanguard_ap_restrict_app_passwords_for_restricted_admins( $available, $user ) {
+    if ( ! $user || ! isset( $user->ID ) ) {
+        return $available;
+    }
+    $roles = isset( $user->roles ) ? (array) $user->roles : array();
+    $is_privileged = false;
+    foreach ( $roles as $role_slug ) {
+        if ( vanguard_ap_role_is_privileged( $role_slug ) ) {
+            $is_privileged = true;
+            break;
+        }
+    }
+    if ( $is_privileged ) {
+        $authorized = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
+        if ( ! in_array( (int) $user->ID, $authorized, true ) ) {
+            return false;
+        }
+    }
+    return $available;
+}
+
+add_filter( 'rest_pre_dispatch', 'vanguard_ap_block_rest_app_password_creation', 10, 3 );
+function vanguard_ap_block_rest_app_password_creation( $result, $server, $request ) {
+    if ( null !== $result ) {
+        return $result;
+    }
+    if ( 'POST' === $request->get_method() && preg_match( '#^/wp/v2/users/[^/]+/application-passwords#', (string) $request->get_route() ) ) {
+        $current_user_id = (int) get_current_user_id();
+        vanguard_ap_log_audit(
+            'rest_app_password_blocked',
+            __( 'Blocked attempt to create an Application Password via the REST API.', 'vanguard-admin-protection' ),
+            $current_user_id,
+            array( 'route' => (string) $request->get_route() )
+        );
+        vanguard_ap_notify_admins(
+            __( 'Critical Security: REST API Application Password Blocked', 'vanguard-admin-protection' ),
+            __( 'An attempt to create a WordPress Application Password via the REST API was blocked.', 'vanguard-admin-protection' )
+        );
+        return new WP_Error(
+            'vanguard_ap_rest_app_password_blocked',
+            esc_html__( 'Security: Creating Application Passwords via the REST API is blocked by Vanguard Admin Protection.', 'vanguard-admin-protection' ),
+            array( 'status' => 403 )
+        );
+    }
+    return $result;
+}
+
+add_action( 'wp_create_application_password', 'vanguard_ap_monitor_app_password_creation', 10, 4 );
+function vanguard_ap_monitor_app_password_creation( $user_id, $new_item, $new_password, $request ) {
+    $user = get_userdata( (int) $user_id );
+    if ( $user && in_array( 'administrator', (array) $user->roles, true ) ) {
+        $app_name = isset( $new_item['name'] ) ? sanitize_text_field( (string) $new_item['name'] ) : __( 'Unknown', 'vanguard-admin-protection' );
+        /* translators: %1$s: Application name, %2$d: User ID */
+        $desc = sprintf( __( 'Application Password "%1$s" created for administrator user ID %2$d.', 'vanguard-admin-protection' ), $app_name, (int) $user_id );
+        vanguard_ap_log_audit( 'admin_app_password_created', $desc, (int) get_current_user_id(), array( 'target_user' => (int) $user_id, 'app_name' => $app_name ) );
+        vanguard_ap_notify_admins( __( 'Security Alert: Admin Application Password Created', 'vanguard-admin-protection' ), $desc );
+    }
+}
+
+add_action( 'profile_update', 'vanguard_ap_monitor_admin_email_change', 10, 2 );
+function vanguard_ap_monitor_admin_email_change( $user_id, $old_user_data ) {
+    $user_id    = (int) $user_id;
+    $authorized = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
+    if ( ! in_array( $user_id, $authorized, true ) ) {
+        return;
+    }
+
+    $new_user = get_userdata( $user_id );
+    if ( ! $new_user || ! $old_user_data || $old_user_data->user_email === $new_user->user_email ) {
+        return;
+    }
+
+    $desc = sprintf(
+        /* translators: %1$d: User ID, %2$s: Old email, %3$s: New email */
+        __( 'Authorized administrator (ID %1$d) email changed from %2$s to %3$s.', 'vanguard-admin-protection' ),
+        $user_id,
+        sanitize_email( $old_user_data->user_email ),
+        sanitize_email( $new_user->user_email )
+    );
+    vanguard_ap_log_audit( 'authorized_admin_email_changed', $desc, (int) get_current_user_id(), array( 'target_user' => $user_id ) );
+    vanguard_ap_notify_admins( __( 'Critical Security Alert: Authorized Admin Email Changed', 'vanguard-admin-protection' ), $desc );
+
+    if ( is_email( $old_user_data->user_email ) ) {
+        wp_mail(
+            $old_user_data->user_email,
+            __( '[Vanguard Admin Protection] Critical Security Alert: Your Admin Email Was Changed', 'vanguard-admin-protection' ),
+            $desc . "\n\n" . __( 'If you did not authorize this change, investigate your site immediately.', 'vanguard-admin-protection' )
+        );
+    }
+}
