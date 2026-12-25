@@ -53,9 +53,9 @@ function vanguard_ap_main_tabbed_page() {
     if ( $is_primary_admin ) {
         if ( ! $is_authorized_by_list ) {
             $authorized_admins[] = $current_user_id;
-            vanguard_ap_internal_op( true );
-            update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
-            vanguard_ap_internal_op( false );
+            vanguard_ap_run_internal( function() use ( $authorized_admins ) {
+                update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
+            } );
             vanguard_ap_log_audit( 'primary_admin_reauthorized', __( 'The primary administrator was automatically re-authorized.', 'vanguard-admin-protection' ), $current_user_id );
             echo '<div class="notice notice-success"><p><strong>' . esc_html__( 'Welcome!', 'vanguard-admin-protection' ) . '</strong> ' . esc_html__( 'You have been automatically re-authorized as the primary administrator.', 'vanguard-admin-protection' ) . '</p></div>';
         }
@@ -226,45 +226,47 @@ function vanguard_ap_settings_content() {
         } else {
             $new_authorized = array_unique( $new_authorized );
             $new_restricted = array_unique( $new_restricted );
+            $block_uploads  = ! empty( $_POST['ap_block_restricted_uploads'] ) ? '1' : '0';
             
-            vanguard_ap_internal_op( true );
-            update_option( 'vanguard_ap_authorized_admins', $new_authorized );
-            update_option( 'vanguard_ap_restricted_admins', $new_restricted );
-            vanguard_ap_internal_op( false );
+            vanguard_ap_run_internal( function() use ( $new_authorized, $new_restricted, $block_uploads ) {
+                update_option( 'vanguard_ap_authorized_admins', $new_authorized );
+                update_option( 'vanguard_ap_restricted_admins', $new_restricted );
+                update_option( 'vanguard_ap_block_restricted_uploads', $block_uploads );
+            } );
             
             vanguard_ap_log_audit( 'settings_updated', __( 'The list of protected administrators was updated.', 'vanguard-admin-protection' ), $current_user_id );
             
             // Degrade removed explicitly
             if ( ! empty( $removed_admins ) ) {
-                vanguard_ap_internal_op( true );
-                foreach ( $removed_admins as $r_id ) {
-                    if ( $r_id === $primary_admin_id ) continue;
-                    $user_to_degrade = new WP_User( $r_id );
-                    if ( $user_to_degrade->exists() && in_array( 'administrator', (array) $user_to_degrade->roles, true ) ) {
-                        $user_to_degrade->set_role( 'subscriber' );
+                vanguard_ap_run_internal( function() use ( $removed_admins, $primary_admin_id, $current_user_id ) {
+                    foreach ( $removed_admins as $r_id ) {
+                        if ( $r_id === $primary_admin_id ) continue;
+                        $user_to_degrade = new WP_User( $r_id );
+                        if ( $user_to_degrade->exists() && in_array( 'administrator', (array) $user_to_degrade->roles, true ) ) {
+                            $user_to_degrade->set_role( 'subscriber' );
 
-                        /* translators: %1$s: Removed administrator's ID, %2$s: User ID who performed the action */
-                        $log_desc = __( 'Administrator ID %1$s was removed from the authorized list and degraded to subscriber by user ID %2$s.', 'vanguard-admin-protection' );
-                        vanguard_ap_log_audit(
-                            'admin_unauthorized_and_degraded',
-                            sprintf( $log_desc, $r_id, $current_user_id ),
-                            $current_user_id,
-                            array( 'target_user' => $r_id )
-                        );
+                            /* translators: %1$s: Removed administrator's ID, %2$s: User ID who performed the action */
+                            $log_desc = __( 'Administrator ID %1$s was removed from the authorized list and degraded to subscriber by user ID %2$s.', 'vanguard-admin-protection' );
+                            vanguard_ap_log_audit(
+                                'admin_unauthorized_and_degraded',
+                                sprintf( $log_desc, $r_id, $current_user_id ),
+                                $current_user_id,
+                                array( 'target_user' => $r_id )
+                            );
 
-                        $acting_admin = get_userdata($current_user_id);
-                        /* translators: %1$s: User ID */
-                        $acting_login = $acting_admin ? $acting_admin->user_login : sprintf( __( 'ID %1$s', 'vanguard-admin-protection' ), $current_user_id );
+                            $acting_admin = get_userdata($current_user_id);
+                            /* translators: %1$s: User ID */
+                            $acting_login = $acting_admin ? $acting_admin->user_login : sprintf( __( 'ID %1$s', 'vanguard-admin-protection' ), $current_user_id );
 
-                        /* translators: %1$s: Username of degraded user, %2$s: ID, %3$s: Actor Username, %4$s: Actor ID */
-                        $notif = __( 'User "%1$s" (ID: %2$s) has been removed from the protected lists and degraded to subscriber by "%3$s" (ID: %4$s).', 'vanguard-admin-protection' );
-                        vanguard_ap_notify_admins(
-                            __( 'Security Alert: Administrator Degraded', 'vanguard-admin-protection' ),
-                            sprintf( $notif, $user_to_degrade->user_login, $r_id, $acting_login, $current_user_id )
-                        );
+                            /* translators: %1$s: Username of degraded user, %2$s: ID, %3$s: Actor Username, %4$s: Actor ID */
+                            $notif = __( 'User "%1$s" (ID: %2$s) has been removed from the protected lists and degraded to subscriber by "%3$s" (ID: %4$s).', 'vanguard-admin-protection' );
+                            vanguard_ap_notify_admins(
+                                __( 'Security Alert: Administrator Degraded', 'vanguard-admin-protection' ),
+                                sprintf( $notif, $user_to_degrade->user_login, $r_id, $acting_login, $current_user_id )
+                            );
+                        }
                     }
-                }
-                vanguard_ap_internal_op( false );
+                } );
             }
             
             echo '<div class="notice notice-success"><p>' . esc_html__( 'Settings saved successfully.', 'vanguard-admin-protection' ) . '</p></div>';
@@ -373,6 +375,13 @@ function vanguard_ap_settings_content() {
             </tbody>
         </table>
         
+        <p style="margin-top: 15px;">
+            <label for="ap_block_restricted_uploads">
+                <input type="checkbox" name="ap_block_restricted_uploads" id="ap_block_restricted_uploads" value="1" <?php checked( get_option( 'vanguard_ap_block_restricted_uploads', '0' ), '1' ); ?>>
+                <strong><?php esc_html_e( 'Block Restricted Administrators from uploading custom plugin/theme ZIP files', 'vanguard-admin-protection' ); ?></strong>
+            </label>
+        </p>
+
         <p style="margin-top: 15px;">
             <label for="ap_settings_confirm_password"><strong><?php esc_html_e( 'Confirm your current password to save administrator changes:', 'vanguard-admin-protection' ); ?></strong></label><br>
             <input type="password" name="ap_confirm_password" id="ap_settings_confirm_password" autocomplete="current-password" required class="regular-text" style="margin-top: 5px;">
@@ -610,10 +619,10 @@ function vanguard_ap_authorize_admins_content() {
                         $authorized_admins[] = $user_id;
                         $authorized_admins = array_unique( $authorized_admins );
                         
-                        vanguard_ap_internal_op( true );
-                        $user = new WP_User( $user_id );
-                        $user->set_role( 'administrator' );
-                        vanguard_ap_internal_op( false );
+                        vanguard_ap_run_internal( function() use ( $user_id ) {
+                            $user = new WP_User( $user_id );
+                            $user->set_role( 'administrator' );
+                        } );
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
                         $log_desc = __( 'User ID %1$s authorized as FULL Administrator by user ID %2$s.', 'vanguard-admin-protection' );
@@ -628,10 +637,10 @@ function vanguard_ap_authorize_admins_content() {
                         $restricted_admins[] = $user_id;
                         $restricted_admins = array_unique( $restricted_admins );
 
-                        vanguard_ap_internal_op( true );
-                        $user = new WP_User( $user_id );
-                        $user->set_role( 'administrator' );
-                        vanguard_ap_internal_op( false );
+                        vanguard_ap_run_internal( function() use ( $user_id ) {
+                            $user = new WP_User( $user_id );
+                            $user->set_role( 'administrator' );
+                        } );
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
                         $log_desc = __( 'User ID %1$s authorized as RESTRICTED Administrator by user ID %2$s.', 'vanguard-admin-protection' );
@@ -645,9 +654,9 @@ function vanguard_ap_authorize_admins_content() {
                     } elseif ( isset( $_POST['ap_reject_admins'] ) ) {
                         $user = new WP_User( $user_id );
                         if ( $user->exists() ) {
-                            vanguard_ap_internal_op( true );
-                            $user->set_role( 'subscriber' );
-                            vanguard_ap_internal_op( false );
+                            vanguard_ap_run_internal( function() use ( $user ) {
+                                $user->set_role( 'subscriber' );
+                            } );
                         }
 
                         /* translators: %1$s: Target ID, %2$s: Actor ID */
@@ -661,11 +670,11 @@ function vanguard_ap_authorize_admins_content() {
                     }
                 }
             }
-            vanguard_ap_internal_op( true );
-            update_option( 'vanguard_ap_authorized_admins', $authorized_admins );
-            update_option( 'vanguard_ap_restricted_admins', $restricted_admins );
-            update_option( 'vanguard_ap_pending_admins', $pending_admins );
-            vanguard_ap_internal_op( false );
+            vanguard_ap_run_internal( function() use ( $authorized_admins, $restricted_admins, $pending_admins ) {
+                update_option( 'vanguard_ap_authorized_admins', $authorized_admins );
+                update_option( 'vanguard_ap_restricted_admins', $restricted_admins );
+                update_option( 'vanguard_ap_pending_admins', $pending_admins );
+            } );
 
             /* translators: %1$s: Number of processed requests */
             $success_message_base = __( '%1$s request(s) processed successfully.', 'vanguard-admin-protection' );

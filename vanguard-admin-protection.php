@@ -3,14 +3,14 @@
  * Plugin Name: Vanguard Admin Protection & Notifications
  * Plugin URI: https://luisescoffie.com/vanguard-admin-protection-notifications-plugin/
  * Description: Advanced protection against unauthorized administrator creation. Includes Restricted Admins management and legal disclaimer.
- * Version: 4.2.0
+ * Version: 4.3.0
  * Author: @luisescoffie
  * Author URI: https://luisescoffie.com/
  * Text Domain: vanguard-admin-protection
  * Domain Path: /languages
  * Requires at least: 7.0
  * Requires PHP: 7.4
- * Stable tag: 4.2.0
+ * Stable tag: 4.3.0
  * License: GPLv2 or later
  * License URI: http://www.gnu.org/licenses/gpl-2.0.html
  */
@@ -30,7 +30,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 
 // Constants
-define( 'VANGUARD_AP_VERSION', '4.2.0' );
+define( 'VANGUARD_AP_VERSION', '4.3.0' );
 define( 'VANGUARD_AP_PATH', plugin_dir_path( __FILE__ ) );
 define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 
@@ -43,9 +43,60 @@ define( 'VANGUARD_AP_URL', plugin_dir_url( __FILE__ ) );
 function vanguard_ap_internal_op( $state = null ) {
     static $internal = false;
     if ( null !== $state ) {
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
+        $trace       = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 2 );
+        $caller_file = isset( $trace[0]['file'] ) ? wp_normalize_path( $trace[0]['file'] ) : '';
+        $plugin_root = wp_normalize_path( VANGUARD_AP_PATH );
+
+        if ( '' === $caller_file || 0 !== strpos( $caller_file, $plugin_root ) ) {
+            if ( (bool) $state && function_exists( 'vanguard_ap_log_audit' ) ) {
+                vanguard_ap_log_audit(
+                    'unauthorized_internal_op_attempt',
+                    __( 'Blocked unauthorized external attempt to toggle internal operation state.', 'vanguard-admin-protection' ),
+                    (int) get_current_user_id(),
+                    array( 'caller' => $caller_file )
+                );
+            }
+            return $internal;
+        }
         $internal = (bool) $state;
     }
     return $internal;
+}
+
+/**
+ * Executes a privileged internal callback with the internal operation guard active.
+ *
+ * @param callable $callback Internal operation callback.
+ * @return mixed Callback return value, or null if called from outside the plugin.
+ */
+function vanguard_ap_run_internal( $callback ) {
+    if ( ! is_callable( $callback ) ) {
+        return null;
+    }
+    // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
+    $trace       = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 2 );
+    $caller_file = isset( $trace[0]['file'] ) ? wp_normalize_path( $trace[0]['file'] ) : '';
+    $plugin_root = wp_normalize_path( VANGUARD_AP_PATH );
+
+    if ( '' === $caller_file || 0 !== strpos( $caller_file, $plugin_root ) ) {
+        if ( function_exists( 'vanguard_ap_log_audit' ) ) {
+            vanguard_ap_log_audit(
+                'unauthorized_internal_op_attempt',
+                __( 'Blocked unauthorized external attempt to run an internal operation.', 'vanguard-admin-protection' ),
+                (int) get_current_user_id(),
+                array( 'caller' => $caller_file )
+            );
+        }
+        return null;
+    }
+
+    vanguard_ap_internal_op( true );
+    try {
+        return call_user_func( $callback );
+    } finally {
+        vanguard_ap_internal_op( false );
+    }
 }
 
 /**
@@ -99,9 +150,9 @@ add_action( 'plugins_loaded', 'vanguard_ap_migrate_secret_key' );
 function vanguard_ap_migrate_secret_key() {
     $key = get_option( 'vanguard_ap_secret_key' );
     if ( $key && preg_match( '/[^a-zA-Z0-9]/', $key ) ) {
-        vanguard_ap_internal_op( true );
-        update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
-        vanguard_ap_internal_op( false );
+        vanguard_ap_run_internal( function() {
+            update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
+        } );
     }
 }
 
@@ -110,46 +161,44 @@ register_activation_hook( __FILE__, 'vanguard_ap_activate' );
 function vanguard_ap_activate() {
     require_once VANGUARD_AP_PATH . 'includes/database.php';
     
-    vanguard_ap_internal_op( true );
+    vanguard_ap_run_internal( function() {
+        // Create audit table
+        vanguard_ap_create_audit_table();
 
-    // Create audit table
-    vanguard_ap_create_audit_table();
-
-    // Initialize authorized administrators option with the current user
-    $current_user_id = (int) get_current_user_id();
-    if ( $current_user_id > 0 ) {
-        $authorized_admins = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
-        if ( ! in_array( $current_user_id, $authorized_admins, true ) ) {
-            $authorized_admins[] = $current_user_id;
-            update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
+        // Initialize authorized administrators option with the current user
+        $current_user_id = (int) get_current_user_id();
+        if ( $current_user_id > 0 ) {
+            $authorized_admins = array_map( 'intval', (array) get_option( 'vanguard_ap_authorized_admins', array() ) );
+            if ( ! in_array( $current_user_id, $authorized_admins, true ) ) {
+                $authorized_admins[] = $current_user_id;
+                update_option( 'vanguard_ap_authorized_admins', array_unique( $authorized_admins ) );
+            }
+            if ( ! get_option( 'vanguard_ap_primary_admin_id' ) ) {
+                update_option( 'vanguard_ap_primary_admin_id', $current_user_id );
+            }
         }
-        if ( ! get_option( 'vanguard_ap_primary_admin_id' ) ) {
-            update_option( 'vanguard_ap_primary_admin_id', $current_user_id );
+
+        // Initialize Restricted Admins array
+        if ( ! get_option( 'vanguard_ap_restricted_admins' ) ) {
+            update_option( 'vanguard_ap_restricted_admins', array() );
         }
-    }
 
-    // Initialize Restricted Admins array
-    if ( ! get_option( 'vanguard_ap_restricted_admins' ) ) {
-        update_option( 'vanguard_ap_restricted_admins', array() );
-    }
+        // Initialize pending administrators option
+        if ( ! get_option( 'vanguard_ap_pending_admins' ) ) {
+            update_option( 'vanguard_ap_pending_admins', array() );
+        }
 
-    // Initialize pending administrators option
-    if ( ! get_option( 'vanguard_ap_pending_admins' ) ) {
-        update_option( 'vanguard_ap_pending_admins', array() );
-    }
+        // Generate secret key
+        if ( ! get_option( 'vanguard_ap_secret_key' ) ) {
+            update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
+        }
+        
+        update_option( 'vanguard_ap_activation_time', current_time( 'mysql' ) );
 
-    // Generate secret key
-    if ( ! get_option( 'vanguard_ap_secret_key' ) ) {
-        update_option( 'vanguard_ap_secret_key', wp_generate_password( 32, false ) );
-    }
-    
-    update_option( 'vanguard_ap_activation_time', current_time( 'mysql' ) );
-
-    if ( ! get_option( 'vanguard_ap_scan_frequency' ) ) {
-        update_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
-    }
-
-    vanguard_ap_internal_op( false );
+        if ( ! get_option( 'vanguard_ap_scan_frequency' ) ) {
+            update_option( 'vanguard_ap_scan_frequency', 'six_hourly' );
+        }
+    } );
 
     vanguard_ap_clear_all_scheduled_events();
 
@@ -178,23 +227,23 @@ function vanguard_ap_uninstall() {
     global $wpdb;
     $table_name = $wpdb->prefix . 'vanguard_ap_audit';
 
-    vanguard_ap_internal_op( true );
+    vanguard_ap_run_internal( function() use ( $wpdb, $table_name ) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+        $wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
 
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
-    $wpdb->query( "DROP TABLE IF EXISTS {$table_name}" );
-
-    delete_option( 'vanguard_ap_authorized_admins' );
-    delete_option( 'vanguard_ap_restricted_admins' );
-    delete_option( 'vanguard_ap_primary_admin_id' );
-    delete_option( 'vanguard_ap_pending_admins' );
-    delete_option( 'vanguard_ap_secret_key' );
-    delete_option( 'vanguard_ap_activation_time' );
-    delete_option( 'vanguard_ap_config_hash' );
-    delete_option( 'vanguard_ap_scan_frequency' );
-    delete_option( 'vanguard_ap_last_scan_time' );
-    delete_option( 'vanguard_ap_unlock_uninstall' );
-
-    vanguard_ap_internal_op( false );
+        delete_option( 'vanguard_ap_authorized_admins' );
+        delete_option( 'vanguard_ap_restricted_admins' );
+        delete_option( 'vanguard_ap_primary_admin_id' );
+        delete_option( 'vanguard_ap_pending_admins' );
+        delete_option( 'vanguard_ap_secret_key' );
+        delete_option( 'vanguard_ap_activation_time' );
+        delete_option( 'vanguard_ap_config_hash' );
+        delete_option( 'vanguard_ap_mu_plugins_hash' );
+        delete_option( 'vanguard_ap_block_restricted_uploads' );
+        delete_option( 'vanguard_ap_scan_frequency' );
+        delete_option( 'vanguard_ap_last_scan_time' );
+        delete_option( 'vanguard_ap_unlock_uninstall' );
+    } );
 
     vanguard_ap_clear_all_scheduled_events();
 }
@@ -338,14 +387,16 @@ function vanguard_ap_external_scan_callback( WP_REST_Request $request ) {
     }
 
     vanguard_ap_mark_scan_execution();
-    $removed = vanguard_ap_cleanup_unauthorized_admins();
+    $removed   = vanguard_ap_cleanup_unauthorized_admins();
     $config_ok = vanguard_ap_verify_config_integrity();
+    $mu_ok     = vanguard_ap_verify_mu_plugins_integrity();
     
     $response = rest_ensure_response( array(
-        'status'  => 'success',
-        'message' => esc_html__( 'Security scan completed successfully via external trigger.', 'vanguard-admin-protection' ),
-        'removed' => $removed,
-        'config'  => $config_ok ? 'ok' : 'modified'
+        'status'     => 'success',
+        'message'    => esc_html__( 'Security scan completed successfully via external trigger.', 'vanguard-admin-protection' ),
+        'removed'    => $removed,
+        'config'     => $config_ok ? 'ok' : 'modified',
+        'mu_plugins' => $mu_ok ? 'ok' : 'modified',
     ) );
 
     $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );

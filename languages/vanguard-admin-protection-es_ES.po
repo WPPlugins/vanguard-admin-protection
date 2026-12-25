@@ -680,3 +680,45 @@ msgstr "[Vanguard Admin Protection] Alerta Crítica de Seguridad: Tu Correo de A
 
 msgid "If you did not authorize this change, investigate your site immediately."
 msgstr "Si no autorizaste este cambio, investiga tu sitio inmediatamente."
+
+msgid "Blocked unauthorized external attempt to toggle internal operation state."
+msgstr "Se bloqueó un intento externo no autorizado de cambiar el estado de operación interna."
+
+msgid "Blocked unauthorized external attempt to run an internal operation."
+msgstr "Se bloqueó un intento externo no autorizado de ejecutar una operación interna."
+
+msgid "Changes detected in wp-content/mu-plugins (%s)."
+msgstr "Se detectaron cambios en wp-content/mu-plugins (%s)."
+
+msgid "Critical Security Alert: mu-plugins Modified"
+msgstr "Alerta Crítica de Seguridad: mu-plugins Modificado"
+
+msgid "A modification in wp-content/mu-plugins was detected (%s). Verify immediately to rule out malicious backdoors."
+msgstr "Se detectó una modificación en wp-content/mu-plugins (%s). Verifica inmediatamente para descartar puertas traseras maliciosas."
+
+msgid "Authorized administrator (ID %d) password was changed."
+msgstr "Se cambió la contraseña del administrador autorizado (ID %d)."
+
+msgid "Security Alert: Authorized Admin Password Changed"
+msgstr "Alerta de Seguridad: Contraseña de Administrador Autorizado Modificada"
+
+msgid "Blocked unauthorized attempt to change the site admin_email option."
+msgstr "Se bloqueó un intento no autorizado de cambiar la opción admin_email del sitio."
+
+msgid "Critical Security Alert: Site Admin Email Change Blocked"
+msgstr "Alerta Crítica de Seguridad: Cambio de Correo del Sitio Bloqueado"
+
+msgid "An unauthorized user attempted to modify the site administration email address."
+msgstr "Un usuario no autorizado intentó modificar la dirección de correo de administración del sitio."
+
+msgid "Blocked and revoked unauthorized Super Admin promotion for user ID %d."
+msgstr "Se bloqueó y revocó una promoción no autorizada a Super Administrador para el usuario ID %d."
+
+msgid "Critical Security: Super Admin Promotion Blocked"
+msgstr "Seguridad Crítica: Promoción a Super Administrador Bloqueada"
+
+msgid "An unauthorized Super Admin promotion was detected and automatically revoked."
+msgstr "Se detectó una promoción no autorizada a Super Administrador y fue revocada automáticamente."
+
+msgid "Block Restricted Administrators from uploading custom plugin/theme ZIP files"
+msgstr "Bloquear que los Administradores Restringidos suban archivos ZIP personalizados de plugins o temas"

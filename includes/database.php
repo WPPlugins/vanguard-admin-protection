@@ -64,7 +64,16 @@ function vanguard_ap_verify_database_integrity() {
     // Merge, sanitize and get unique IDs
     $wp_admins  = array_map( 'intval', $wp_admins );
     $raw_admins = array_map( 'intval', $raw_admins );
-    $admins     = array_unique( array_merge( $wp_admins, $raw_admins ) );
+    $super_ids  = array();
+    if ( is_multisite() && function_exists( 'get_super_admins' ) ) {
+        foreach ( get_super_admins() as $super_login ) {
+            $super_user = get_user_by( 'login', $super_login );
+            if ( $super_user ) {
+                $super_ids[] = (int) $super_user->ID;
+            }
+        }
+    }
+    $admins = array_unique( array_merge( $wp_admins, $raw_admins, $super_ids ) );
     
     $unauthorized = array();
     foreach ( $admins as $admin_id ) {
@@ -82,24 +91,25 @@ function vanguard_ap_cleanup_unauthorized_admins() {
     $count = 0;
     
     if ( ! empty( $unauthorized ) ) {
-        vanguard_ap_internal_op( true );
-        
-        foreach ( $unauthorized as $user_id ) {
-            $user = new WP_User( $user_id );
-            $user->set_role( 'subscriber' ); 
-            
-            /* translators: %1$s: User ID */
-            $description_base = __( 'Unauthorized administrator detected in DB (ID: %1$s) and automatically degraded to subscriber.', 'vanguard-admin-protection' );
-            vanguard_ap_log_audit( 
-                'unauthorized_admin_removed', 
-                sprintf( $description_base, $user_id ), 
-                0, 
-                array( 'target_user' => $user_id ) 
-            );
-            $count++;
-        }
-        
-        vanguard_ap_internal_op( false );
+        vanguard_ap_run_internal( function() use ( $unauthorized, &$count ) {
+            foreach ( $unauthorized as $user_id ) {
+                if ( is_multisite() && function_exists( 'revoke_super_admin' ) && is_super_admin( $user_id ) ) {
+                    revoke_super_admin( $user_id );
+                }
+                $user = new WP_User( $user_id );
+                $user->set_role( 'subscriber' ); 
+                
+                /* translators: %1$s: User ID */
+                $description_base = __( 'Unauthorized administrator detected in DB (ID: %1$s) and automatically degraded to subscriber.', 'vanguard-admin-protection' );
+                vanguard_ap_log_audit( 
+                    'unauthorized_admin_removed', 
+                    sprintf( $description_base, $user_id ), 
+                    0, 
+                    array( 'target_user' => $user_id ) 
+                );
+                $count++;
+            }
+        } );
         
         if ( $count > 0 ) {
             /* translators: %1$s: Number of unauthorized administrators */
@@ -142,9 +152,9 @@ function vanguard_ap_verify_config_integrity() {
     $current_hash = vanguard_ap_get_config_hash();
     
     if ( ! $stored_hash && $current_hash ) {
-        vanguard_ap_internal_op( true );
-        update_option( 'vanguard_ap_config_hash', $current_hash );
-        vanguard_ap_internal_op( false );
+        vanguard_ap_run_internal( function() use ( $current_hash ) {
+            update_option( 'vanguard_ap_config_hash', $current_hash );
+        } );
         return true;
     }
 
@@ -152,9 +162,9 @@ function vanguard_ap_verify_config_integrity() {
     if ( is_string( $stored_hash ) && 32 === strlen( $stored_hash ) && $current_hash ) {
         $config_path = vanguard_ap_get_config_path();
         if ( $config_path && hash_equals( $stored_hash, md5_file( $config_path ) ) ) {
-            vanguard_ap_internal_op( true );
-            update_option( 'vanguard_ap_config_hash', $current_hash );
-            vanguard_ap_internal_op( false );
+            vanguard_ap_run_internal( function() use ( $current_hash ) {
+                update_option( 'vanguard_ap_config_hash', $current_hash );
+            } );
             return true;
         }
     }
@@ -172,12 +182,95 @@ function vanguard_ap_verify_config_integrity() {
             __( 'The integrity hash of your wp-config.php file has changed.', 'vanguard-admin-protection' ) . "\n" . __( 'Verify changes immediately to rule out malicious injections.', 'vanguard-admin-protection' ) 
         );
         
-        vanguard_ap_internal_op( true );
-        update_option( 'vanguard_ap_config_hash', $current_hash );
-        vanguard_ap_internal_op( false );
+        vanguard_ap_run_internal( function() use ( $current_hash ) {
+            update_option( 'vanguard_ap_config_hash', $current_hash );
+        } );
         return false;
     }
     
+    return true;
+}
+
+function vanguard_ap_get_mu_plugins_manifest() {
+    if ( ! defined( 'WPMU_PLUGIN_DIR' ) || ! is_dir( WPMU_PLUGIN_DIR ) ) {
+        return array();
+    }
+    $manifest = array();
+    $files    = glob( trailingslashit( WPMU_PLUGIN_DIR ) . '*.php' );
+    if ( is_array( $files ) ) {
+        foreach ( $files as $file ) {
+            if ( is_file( $file ) && is_readable( $file ) ) {
+                $manifest[ basename( $file ) ] = hash_file( 'sha256', $file );
+            }
+        }
+    }
+    ksort( $manifest );
+    return $manifest;
+}
+
+function vanguard_ap_verify_mu_plugins_integrity() {
+    $current = vanguard_ap_get_mu_plugins_manifest();
+    $stored  = get_option( 'vanguard_ap_mu_plugins_hash', null );
+
+    if ( ! is_array( $stored ) ) {
+        vanguard_ap_run_internal( function() use ( $current ) {
+            update_option( 'vanguard_ap_mu_plugins_hash', $current );
+        } );
+        return true;
+    }
+
+    $added    = array_keys( array_diff_key( $current, $stored ) );
+    $removed  = array_keys( array_diff_key( $stored, $current ) );
+    $modified = array();
+
+    foreach ( $current as $fname => $hash ) {
+        if ( isset( $stored[ $fname ] ) && ! hash_equals( (string) $stored[ $fname ], (string) $hash ) ) {
+            $modified[] = $fname;
+        }
+    }
+
+    if ( ! empty( $added ) || ! empty( $removed ) || ! empty( $modified ) ) {
+        $details = array();
+        if ( ! empty( $added ) ) {
+            $details[] = 'added: ' . implode( ', ', $added );
+        }
+        if ( ! empty( $modified ) ) {
+            $details[] = 'modified: ' . implode( ', ', $modified );
+        }
+        if ( ! empty( $removed ) ) {
+            $details[] = 'removed: ' . implode( ', ', $removed );
+        }
+
+        vanguard_ap_log_audit(
+            'mu_plugins_modified',
+            sprintf(
+                /* translators: %s: Summary of changed mu-plugins files */
+                __( 'Changes detected in wp-content/mu-plugins (%s).', 'vanguard-admin-protection' ),
+                implode( '; ', $details )
+            ),
+            0,
+            array(
+                'added'    => $added,
+                'modified' => $modified,
+                'removed'  => $removed,
+            )
+        );
+
+        vanguard_ap_notify_admins(
+            __( 'Critical Security Alert: mu-plugins Modified', 'vanguard-admin-protection' ),
+            sprintf(
+                /* translators: %s: Summary of changed mu-plugins files */
+                __( 'A modification in wp-content/mu-plugins was detected (%s). Verify immediately to rule out malicious backdoors.', 'vanguard-admin-protection' ),
+                implode( '; ', $details )
+            )
+        );
+
+        vanguard_ap_run_internal( function() use ( $current ) {
+            update_option( 'vanguard_ap_mu_plugins_hash', $current );
+        } );
+        return false;
+    }
+
     return true;
 }
 
@@ -188,3 +281,4 @@ function vanguard_ap_mark_scan_execution() {
 add_action( 'vanguard_ap_scheduled_scan', 'vanguard_ap_mark_scan_execution', 5 );
 add_action( 'vanguard_ap_scheduled_scan', 'vanguard_ap_cleanup_unauthorized_admins', 10 );
 add_action( 'vanguard_ap_scheduled_scan', 'vanguard_ap_verify_config_integrity', 15 );
+add_action( 'vanguard_ap_scheduled_scan', 'vanguard_ap_verify_mu_plugins_integrity', 20 );

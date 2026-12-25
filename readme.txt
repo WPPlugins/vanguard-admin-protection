@@ -4,7 +4,7 @@ Tags: security, admin, protection, audit, notifications
 Requires at least: 7.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 4.2.0
+Stable tag: 4.3.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Donate Link: https://paypal.me/luisescoffie?locale.x=es_XC&country.x=MX
@@ -48,6 +48,9 @@ This plugin solves the critical vulnerability of unauthorized administrator acco
 
 == Upgrade Notice ==
 
+= 4.3.0 =
+Security hardening release: Added internal guard encapsulation, must-use plugin integrity monitoring, optional ZIP upload restrictions, and Multisite Super Admin protection.
+
 = 4.2.0 =
 Security hardening release: Added password re-confirmation for sensitive administrator actions, REST API privilege escalation blocking, and Application Password monitoring.
 
@@ -82,6 +85,12 @@ Minor security update: Sanitized variables to comply with best practices.
 Minor update: Added legal trademark disclaimer and improved UI consistency.
 
 == Changelog ==
+
+= 4.3.0 =
+*   **SECURITY:** Hardened internal state guards against external tampering by third-party code.
+*   **SECURITY:** Added integrity monitoring for must-use plugins during scheduled and external security scans.
+*   **SECURITY:** Added an optional setting to block custom plugin and theme ZIP uploads for Restricted Administrators.
+*   **SECURITY:** Added protection for the site administration email setting, password-change alerts for authorized administrators, and Multisite Super Admin safeguards.
 
 = 4.2.0 =
 *   **SECURITY:** Added mandatory current-password confirmation before promoting pending administrators, modifying administrator access lists, or unlocking plugin uninstallation.

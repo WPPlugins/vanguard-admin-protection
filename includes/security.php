@@ -15,6 +15,8 @@ function vanguard_ap_get_protected_options() {
         'vanguard_ap_scan_frequency',
         'vanguard_ap_unlock_uninstall',
         'vanguard_ap_config_hash',
+        'vanguard_ap_mu_plugins_hash',
+        'vanguard_ap_block_restricted_uploads',
     );
 }
 
@@ -221,6 +223,12 @@ function vanguard_ap_restrict_admin_editing( $caps, $cap, $user_id, $args ) {
         return $caps;
     }
 
+    // Optional toggle: Block Restricted Admins from uploading custom plugin/theme ZIP files
+    if ( ! $is_auth && '1' === (string) get_option( 'vanguard_ap_block_restricted_uploads', '0' ) && in_array( $cap, array( 'upload_plugins', 'upload_themes' ), true ) ) {
+        $caps[] = 'do_not_allow';
+        return $caps;
+    }
+
     if ( in_array( $cap, array( 'edit_user', 'delete_user', 'remove_user', 'promote_user' ), true ) && isset( $args[0] ) ) {
         $target_user_id = (int) $args[0];
         $target_user    = get_userdata( $target_user_id );
@@ -273,10 +281,10 @@ function vanguard_ap_block_role_change( $user_id, $role, $old_roles = array() ) 
         
         // Case 2: DOER is NOT fully authorized (Includes unauthenticated user_id=0, Restricted Admins, or WP-CLI)
         if ( ! $is_auth_doer ) {
-            vanguard_ap_internal_op( true );
-            $user = new WP_User( $user_id );
-            $user->set_role( 'subscriber' );
-            vanguard_ap_internal_op( false );
+            vanguard_ap_run_internal( function() use ( $user_id ) {
+                $user = new WP_User( $user_id );
+                $user->set_role( 'subscriber' );
+            } );
             
             /* translators: %1$s: User ID */
             $description_base = __( 'Attempt to promote user ID %1$s to administrator blocked. Reverted to subscriber.', 'vanguard-admin-protection' );
@@ -298,14 +306,14 @@ function vanguard_ap_block_role_change( $user_id, $role, $old_roles = array() ) 
         
         // Case 3: DOER is Fully Authorized. Legitimate promotion request.
         if ( ! in_array( $user_id, $safe_admins, true ) ) {
-            vanguard_ap_internal_op( true );
             if ( ! in_array( $user_id, $pending_admins, true ) ) {
-                $pending_admins[] = $user_id;
-                update_option( 'vanguard_ap_pending_admins', $pending_admins );
-                
-                $user = new WP_User( $user_id );
-                $user->set_role( 'subscriber' );
-                vanguard_ap_internal_op( false );
+                vanguard_ap_run_internal( function() use ( $user_id, $pending_admins ) {
+                    $pending_admins[] = $user_id;
+                    update_option( 'vanguard_ap_pending_admins', $pending_admins );
+
+                    $user = new WP_User( $user_id );
+                    $user->set_role( 'subscriber' );
+                } );
                 
                 /* translators: %1$s: User ID of the user being promoted, %2$s: User ID of the user initiating the promotion */
                 $description_base = __( 'User ID %1$s queued for administrator authorization by user ID %2$s.', 'vanguard-admin-protection' );
@@ -323,9 +331,10 @@ function vanguard_ap_block_role_change( $user_id, $role, $old_roles = array() ) 
                     sprintf( $message_base, $user_id, $current_user_id ) 
                 );
             } else {
-                $user = new WP_User( $user_id );
-                $user->set_role( 'subscriber' );
-                vanguard_ap_internal_op( false );
+                vanguard_ap_run_internal( function() use ( $user_id ) {
+                    $user = new WP_User( $user_id );
+                    $user->set_role( 'subscriber' );
+                } );
             }
         }
     }
@@ -558,7 +567,21 @@ function vanguard_ap_monitor_admin_email_change( $user_id, $old_user_data ) {
     }
 
     $new_user = get_userdata( $user_id );
-    if ( ! $new_user || ! $old_user_data || $old_user_data->user_email === $new_user->user_email ) {
+    if ( ! $new_user || ! $old_user_data ) {
+        return;
+    }
+
+    if ( ! empty( $old_user_data->user_pass ) && $old_user_data->user_pass !== $new_user->user_pass ) {
+        $pass_desc = sprintf(
+            /* translators: %d: User ID */
+            __( 'Authorized administrator (ID %d) password was changed.', 'vanguard-admin-protection' ),
+            $user_id
+        );
+        vanguard_ap_log_audit( 'authorized_admin_password_changed', $pass_desc, (int) get_current_user_id(), array( 'target_user' => $user_id ) );
+        vanguard_ap_notify_admins( __( 'Security Alert: Authorized Admin Password Changed', 'vanguard-admin-protection' ), $pass_desc );
+    }
+
+    if ( $old_user_data->user_email === $new_user->user_email ) {
         return;
     }
 
@@ -579,4 +602,55 @@ function vanguard_ap_monitor_admin_email_change( $user_id, $old_user_data ) {
             $desc . "\n\n" . __( 'If you did not authorize this change, investigate your site immediately.', 'vanguard-admin-protection' )
         );
     }
+}
+
+// Protect global admin_email option from unauthorized changes
+add_filter( 'pre_update_option_admin_email', 'vanguard_ap_protect_admin_email_option', 10, 2 );
+function vanguard_ap_protect_admin_email_option( $new_value, $old_value ) {
+    if ( vanguard_ap_internal_op() || vanguard_ap_is_current_user_authorized() ) {
+        return $new_value;
+    }
+    if ( $new_value !== $old_value ) {
+        vanguard_ap_log_audit(
+            'unauthorized_admin_email_change',
+            __( 'Blocked unauthorized attempt to change the site admin_email option.', 'vanguard-admin-protection' ),
+            (int) get_current_user_id(),
+            array( 'attempted_email' => sanitize_email( (string) $new_value ) )
+        );
+        vanguard_ap_notify_admins(
+            __( 'Critical Security Alert: Site Admin Email Change Blocked', 'vanguard-admin-protection' ),
+            __( 'An unauthorized user attempted to modify the site administration email address.', 'vanguard-admin-protection' )
+        );
+    }
+    return $old_value;
+}
+
+// Multisite Super Admin protection
+if ( is_multisite() ) {
+    add_action( 'granted_super_admin', 'vanguard_ap_block_unauthorized_super_admin', 10, 1 );
+}
+function vanguard_ap_block_unauthorized_super_admin( $user_id ) {
+    $user_id = (int) $user_id;
+    if ( vanguard_ap_internal_op() || vanguard_ap_is_current_user_authorized() ) {
+        return;
+    }
+    vanguard_ap_run_internal( function() use ( $user_id ) {
+        if ( function_exists( 'revoke_super_admin' ) ) {
+            revoke_super_admin( $user_id );
+        }
+    } );
+    vanguard_ap_log_audit(
+        'unauthorized_super_admin_blocked',
+        sprintf(
+            /* translators: %d: User ID */
+            __( 'Blocked and revoked unauthorized Super Admin promotion for user ID %d.', 'vanguard-admin-protection' ),
+            $user_id
+        ),
+        (int) get_current_user_id(),
+        array( 'target_user' => $user_id )
+    );
+    vanguard_ap_notify_admins(
+        __( 'Critical Security: Super Admin Promotion Blocked', 'vanguard-admin-protection' ),
+        __( 'An unauthorized Super Admin promotion was detected and automatically revoked.', 'vanguard-admin-protection' )
+    );
 }
